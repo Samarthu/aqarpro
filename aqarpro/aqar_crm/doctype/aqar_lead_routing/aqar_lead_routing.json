@@ -1,0 +1,88 @@
+{
+ "actions": [],
+ "creation": "2026-11-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "organization",
+  "method",
+  "cursor",
+  "fallback_agent",
+  "unavailable_agents"
+ ],
+ "fields": [
+  {
+   "fieldname": "organization",
+   "fieldtype": "Link",
+   "label": "Organization",
+   "options": "CRM Organization",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Select",
+   "label": "Method",
+   "options": "round-robin\nmanual",
+   "default": "round-robin",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cursor",
+   "fieldtype": "Int",
+   "label": "Cursor",
+   "default": "0"
+  },
+  {
+   "fieldname": "fallback_agent",
+   "fieldtype": "Link",
+   "label": "Fallback Agent",
+   "options": "User"
+  },
+  {
+   "fieldname": "unavailable_agents",
+   "fieldtype": "JSON",
+   "label": "Unavailable Agents"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar CRM",
+ "name": "Aqar Lead Routing",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Aqar Platform Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Aqar Agency Admin",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:organization",
+ "track_changes": 1
+}

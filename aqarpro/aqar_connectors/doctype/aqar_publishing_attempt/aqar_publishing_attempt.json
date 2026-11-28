@@ -1,0 +1,69 @@
+{
+ "actions": [],
+ "creation": "2026-11-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "at",
+  "action",
+  "property_revision",
+  "mapping_version",
+  "status",
+  "missing",
+  "message"
+ ],
+ "fields": [
+  {
+   "fieldname": "at",
+   "fieldtype": "Datetime",
+   "label": "At",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "label": "Action",
+   "options": "simulate\nretry\ncancel\nfeed-fetch\nacknowledge\nwithdraw",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "property_revision",
+   "fieldtype": "Int",
+   "label": "Property Revision",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "mapping_version",
+   "fieldtype": "Data",
+   "label": "Mapping Version"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Data",
+   "label": "Status",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "missing",
+   "fieldtype": "JSON",
+   "label": "Missing"
+  },
+  {
+   "fieldname": "message",
+   "fieldtype": "Small Text",
+   "label": "Message"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar Connectors",
+ "name": "Aqar Publishing Attempt",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

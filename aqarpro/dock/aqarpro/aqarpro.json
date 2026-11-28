@@ -1,0 +1,63 @@
+{
+ "app": "aqarpro",
+ "creation": "2026-03-19 14:00:00",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "home",
+   "link_to": "Aqar Properties",
+   "link_type": "Workspace",
+   "title": "Properties"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "building-2",
+   "link_to": "Aqar Organizations",
+   "link_type": "Workspace",
+   "title": "Organizations"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "users",
+   "link_to": "Aqar Lead CRM",
+   "link_type": "Workspace",
+   "title": "Lead CRM"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "megaphone",
+   "link_to": "Aqar Marketing",
+   "link_type": "Workspace",
+   "title": "Marketing"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "integration",
+   "link_to": "Connector Hub",
+   "link_type": "Workspace",
+   "title": "Connector Hub"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "credit-card",
+   "link_to": "Aqar Subscriptions",
+   "link_type": "Workspace",
+   "title": "Subscriptions"
+  }
+ ],
+ "modified": "2026-11-28 18:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "aqarpro",
+ "owner": "Administrator",
+ "standard": 1,
+ "user": ""
+}

@@ -1,0 +1,112 @@
+{
+ "actions": [],
+ "autoname": "format:AQSYN-{#####}",
+ "creation": "2026-03-19 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "property",
+  "organization",
+  "connector_type",
+  "action",
+  "status",
+  "external_listing_id",
+  "payload_snapshot",
+  "response_message",
+  "synced_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "property",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Property",
+   "options": "Aqar Property",
+   "reqd": 1
+  },
+  {
+   "fieldname": "organization",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Organization",
+   "options": "CRM Organization",
+   "reqd": 1
+  },
+  {
+   "fieldname": "connector_type",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Connector Type",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Action",
+   "options": "Create\nUpdate\nUnpublish\nFeed Refresh"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Queued\nSuccess\nFailed"
+  },
+  {
+   "fieldname": "external_listing_id",
+   "fieldtype": "Data",
+   "label": "External Listing ID"
+  },
+  {
+   "fieldname": "payload_snapshot",
+   "fieldtype": "Code",
+   "label": "Payload Snapshot",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "response_message",
+   "fieldtype": "Small Text",
+   "label": "Response Message"
+  },
+  {
+   "fieldname": "synced_at",
+   "fieldtype": "Datetime",
+   "label": "Synced At"
+  }
+ ],
+ "links": [],
+ "modified": "2026-03-19 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar Connectors",
+ "name": "Aqar Syndication Log",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Aqar Agency Admin",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Aqar Agent"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

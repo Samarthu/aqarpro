@@ -1,1 +1,6 @@
-Aqarpro Solutions
+Aqar Properties
+Aqar Subscriptions
+Aqar Connectors
+Aqar Organization
+Aqar CRM
+Aqar Marketing

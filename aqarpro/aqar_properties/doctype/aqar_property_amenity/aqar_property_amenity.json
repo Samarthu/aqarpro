@@ -1,0 +1,32 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-03-19 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": ["amenity_name", "amenity_code"],
+ "fields": [
+  {
+   "fieldname": "amenity_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Amenity Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "amenity_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Amenity Code"
+  }
+ ],
+ "istable": 1,
+ "module": "Aqar Properties",
+ "name": "Aqar Property Amenity",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -8,18 +8,25 @@ app_license = "mit"
 # Apps
 # ------------------
 
-# required_apps = []
+required_apps = ["crm", "whatsapp"]
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "aqarpro",
-# 		"logo": "/assets/aqarpro/logo.png",
-# 		"title": "Aqarpro Solutions",
-# 		"route": "/aqarpro",
-# 		"has_permission": "aqarpro.api.permission.has_app_permission",
-# 	}
-# ]
+fixtures = [
+	{
+		"dt": "Custom Field",
+		"filters": [["name", "in", ["CRM Organization-custom_aqarpro_section", "CRM Organization-custom_org_type", "CRM Organization-custom_moj_license", "CRM Organization-custom_subscription", "CRM Organization-custom_feed_token", "CRM Lead-custom_aqarpro_section", "CRM Lead-custom_organization", "CRM Lead-custom_property", "CRM Lead-custom_source_portal", "CRM Lead-custom_external_lead_id", "CRM Lead-custom_whatsapp_notified", "CRM Lead-custom_utm_campaign", "CRM Deal-custom_aqarpro_section", "CRM Deal-custom_organization", "CRM Deal-custom_property", "CRM Deal-custom_commission_amount", "User-custom_aqarpro_section", "User-custom_default_crm_organization", "CRM Organization-custom_name_ar", "CRM Organization-custom_country", "CRM Organization-custom_business_name", "CRM Organization-custom_org_status", "CRM Organization-custom_verification_status", "CRM Organization-custom_brand_name", "CRM Organization-custom_requested_domain", "CRM Organization-custom_domain_preview", "CRM Organization-custom_settings", "CRM Organization-custom_revision", "CRM Lead-custom_stage", "CRM Lead-custom_priority", "CRM Lead-custom_qualification", "CRM Lead-custom_qualification_note", "CRM Lead-custom_reply_allowed", "CRM Lead-custom_consent_at", "CRM Lead-custom_preferred_channel", "CRM Lead-custom_source_at", "CRM Lead-custom_destination", "CRM Lead-custom_campaign", "CRM Lead-custom_attribution"]]],
+	},
+]
+
+add_to_apps_screen = [
+	{
+		"name": "aqarpro",
+		"logo": "/assets/aqarpro/images/logo.svg",
+		"title": "AqarPro",
+		"route": "/desk",
+		"desk_route": "/desk/aqar-properties",
+		"has_permission": "aqarpro.api.permission.has_app_permission",
+	}
+]
 
 # The dock, the rail down the left of the desk, is a document rather than a hook. Author it in
 # Manage Dock on a developer-mode site and press Export to App, and it is written to
@@ -96,7 +103,8 @@ app_license = "mit"
 # ------------
 
 # before_install = "aqarpro.install.before_install"
-# after_install = "aqarpro.install.after_install"
+after_install = "aqarpro.install.after_install"
+after_migrate = ["aqarpro.install.after_migrate"]
 
 # Uninstallation
 # ------------
@@ -147,46 +155,81 @@ app_license = "mit"
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+permission_query_conditions = {
+	"Aqar Property": "aqarpro.permissions.property.get_permission_query_conditions",
+	"Aqar Connector Config": "aqarpro.permissions.connector.get_permission_query_conditions",
+	"Aqar Subscription": "aqarpro.permissions.subscription.get_permission_query_conditions",
+	"Aqar Syndication Log": "aqarpro.permissions.syndication.get_permission_query_conditions",
+	"Aqar Membership": "aqarpro.permissions.org_scoped.aqar_membership_pqc",
+	"Aqar Audit Event": "aqarpro.permissions.org_scoped.aqar_audit_event_pqc",
+	"Aqar Verification": "aqarpro.permissions.org_scoped.aqar_verification_pqc",
+	"Aqar Property Revision": "aqarpro.permissions.org_scoped.aqar_property_revision_pqc",
+	"Aqar Publishing Job": "aqarpro.permissions.org_scoped.aqar_publishing_job_pqc",
+	"Aqar Feed Access": "aqarpro.permissions.org_scoped.aqar_feed_access_pqc",
+	"Aqar Feed Fetch Log": "aqarpro.permissions.org_scoped.aqar_feed_fetch_log_pqc",
+	"Aqar Lead Routing": "aqarpro.permissions.org_scoped.aqar_lead_routing_pqc",
+	"Aqar Lead Event Receipt": "aqarpro.permissions.org_scoped.aqar_lead_event_receipt_pqc",
+	"Aqar Lead Assignment": "aqarpro.permissions.org_scoped.aqar_lead_assignment_pqc",
+	"Aqar Lead Message": "aqarpro.permissions.org_scoped.aqar_lead_message_pqc",
+	"Aqar Viewing": "aqarpro.permissions.org_scoped.aqar_viewing_pqc",
+	"Aqar Channel Cost": "aqarpro.permissions.org_scoped.aqar_channel_cost_pqc",
+	"Aqar Campaign": "aqarpro.permissions.org_scoped.aqar_campaign_pqc",
+	"Aqar AI Request Log": "aqarpro.permissions.org_scoped.aqar_ai_request_log_pqc",
+	"CRM Lead": "aqarpro.permissions.org_scoped.crm_lead_pqc",
+}
+
+has_permission = {
+	"Aqar Property": "aqarpro.permissions.property.has_permission",
+	"Aqar Connector Config": "aqarpro.permissions.connector.has_permission",
+	"Aqar Subscription": "aqarpro.permissions.subscription.has_permission",
+	"Aqar Syndication Log": "aqarpro.permissions.syndication.has_permission",
+	"Aqar Membership": "aqarpro.permissions.org_scoped.aqar_membership_has_permission",
+	"Aqar Audit Event": "aqarpro.permissions.org_scoped.aqar_audit_event_has_permission",
+	"Aqar Verification": "aqarpro.permissions.org_scoped.aqar_verification_has_permission",
+	"Aqar Property Revision": "aqarpro.permissions.org_scoped.aqar_property_revision_has_permission",
+	"Aqar Publishing Job": "aqarpro.permissions.org_scoped.aqar_publishing_job_has_permission",
+	"Aqar Feed Access": "aqarpro.permissions.org_scoped.aqar_feed_access_has_permission",
+	"Aqar Feed Fetch Log": "aqarpro.permissions.org_scoped.aqar_feed_fetch_log_has_permission",
+	"Aqar Lead Routing": "aqarpro.permissions.org_scoped.aqar_lead_routing_has_permission",
+	"Aqar Lead Event Receipt": "aqarpro.permissions.org_scoped.aqar_lead_event_receipt_has_permission",
+	"Aqar Lead Assignment": "aqarpro.permissions.org_scoped.aqar_lead_assignment_has_permission",
+	"Aqar Lead Message": "aqarpro.permissions.org_scoped.aqar_lead_message_has_permission",
+	"Aqar Viewing": "aqarpro.permissions.org_scoped.aqar_viewing_has_permission",
+	"Aqar Channel Cost": "aqarpro.permissions.org_scoped.aqar_channel_cost_has_permission",
+	"Aqar Campaign": "aqarpro.permissions.org_scoped.aqar_campaign_has_permission",
+	"Aqar AI Request Log": "aqarpro.permissions.org_scoped.aqar_ai_request_log_has_permission",
+	"CRM Lead": "aqarpro.permissions.org_scoped.crm_lead_has_permission",
+}
 
 # Document Events
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {
+	"CRM Organization": {
+		"before_insert": "aqarpro.integrations.crm_organization.ensure_feed_token",
+		"validate": "aqarpro.integrations.crm_organization.ensure_feed_token",
+	},
+	"CRM Lead": {
+		"validate": "aqarpro.integrations.crm_organization.validate_crm_lead",
+		"after_insert": "aqarpro.integrations.whatsapp.enqueue_new_lead_notifications",
+	},
+	"Aqar Connector Config": {
+		"validate": "aqarpro.utils.quotas.validate_connector_config",
+	},
+}
 
 # Scheduled Tasks
 # ---------------
 
-# scheduler_events = {
-# 	"all": [
-# 		"aqarpro.tasks.all"
-# 	],
-# 	"daily": [
-# 		"aqarpro.tasks.daily"
-# 	],
-# 	"hourly": [
-# 		"aqarpro.tasks.hourly"
-# 	],
-# 	"weekly": [
-# 		"aqarpro.tasks.weekly"
-# 	],
-# 	"monthly": [
-# 		"aqarpro.tasks.monthly"
-# 	],
-# }
+scheduler_events = {
+	"hourly": [
+		"aqarpro.connectors.dispatcher.run_scheduled_connector_sync",
+	],
+	"daily": [
+		"aqarpro.utils.quotas.roll_all_periods",
+	],
+}
 
 # Testing
 # -------

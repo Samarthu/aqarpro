@@ -1,0 +1,126 @@
+# MaxPro → AqarPro API guide
+
+Frappe 16 app `aqarpro`, consumed by the MaxPro Next.js frontend (`maxpro/apps/web`) when
+`NEXT_PUBLIC_MAXPRO_DATA_MODE=frappe`.
+
+## Transport and session
+
+- The browser calls **same-origin** `/frappe/api/method/<method>`. `next.config.ts` rewrites this to `FRAPPE_URL`. No CORS and no cross-site cookies are involved.
+- Sign in with `POST /api/method/login` (`usr`, `pwd`). This sets an HTTP-only `sid` cookie.
+- Load the session with `GET aqarpro.api.session.get_session`. It returns the user, active memberships and `csrfToken`.
+- Every `POST` needs the `X-Frappe-CSRF-Token` header.
+- Mutations accept an optional `Idempotency-Key` header:
+  - same key and same body: the stored result is replayed;
+  - same key with a different body: `409`.
+- Errors use Frappe's envelope. The frontend maps `exc_type` to a code:
+
+  | `exc_type` | Code | HTTP |
+  |---|---|---|
+  | `AqarForbiddenError` | forbidden | 403 |
+  | `AqarConflictError` | conflict | 409 |
+  | `AqarCapacityError` | capacity | 402 |
+  | `AqarValidationError` | validation | 422 |
+  | `AqarUnavailableError` | unavailable | 503 |
+  | `RateLimitExceededError` | rate-limited | 429 |
+
+## Authorization model
+
+- **Tenant:** `CRM Organization`.
+- **Membership:** `Aqar Membership` (organization, user, role, status). Only Active memberships grant access.
+- **Roles and permissions:** roles are owner, manager, agent, landlord and broker. The permission matrix is in `aqarpro/utils/rbac.py` and mirrors `organization-engine.ts`.
+- **Platform admins:** `System Manager` or `Aqar Platform Admin`.
+- **Mutations:** every one goes through `@org_command(permission)` in `aqarpro/utils/command.py`. It runs these checks in order:
+  1. session actor
+  2. membership
+  3. role
+  4. suspension and maintenance mode
+  5. idempotency
+  6. handler
+  7. append-only `Aqar Audit Event`
+
+  Denials are audited too.
+- **Desk isolation:** `permission_query_conditions` and `has_permission` hooks scope every MaxPro DocType and MaxPro-created CRM Leads to the user's organizations.
+
+## Endpoints (`aqarpro.api.*`)
+
+### Session, organizations and team
+
+| Method | Notes |
+|---|---|
+| `session.get_session` (GET, guest) | user, memberships, csrfToken |
+| `session.logout`, `session.select_organization(organization)` | |
+| `organizations.signup(email, full_name, password, organization_name, organization_type, country)` | guest, rate-limited; creates user, org, owner membership and Starter trial, then signs in |
+| `organizations.create_organization(name, organization_type, country)` | signed-in user becomes owner |
+| `organizations.update_profile / update_branding / update_settings / submit_verification` | `profile` permission, `revision` checked |
+| `organizations.invite_member(organization, email, role)` | `team`; reserves a seat, emails a token link, returns `inviteUrl` |
+| `organizations.get_invite(token)` / `accept_invite(token, full_name, password)` | guest; never sets a password on an existing account |
+| `organizations.change_member(member_id, revision, role, status, available)` | `team`; last-owner protection |
+| `workspace.bootstrap(organization?)` (GET) | one `DemoState`-shaped payload for the frontend store |
+
+### Properties, AI and publishing
+
+| Method | Notes |
+|---|---|
+| `property.create(organization, client_id?)` | `PRP-<uuid>` client ids are adopted as the document name |
+| `property.revise(name, expected_revision, changes, action, approved)` | stale revision returns 409; a revision invalidates moderation and campaign approvals |
+| `property.attach_media(name, expected_revision, file_url, room, kind, label)` | after `upload_file`; EXIF/GPS stripped |
+| `property.list_properties / get_property` | |
+| `ai.generate_listing_copy(property_name, expected_revision, tone)` | 1 credit (refunded on failure); fact-only proposal |
+| `publishing.get_preflight(name, destinations)` | |
+| `publishing.approve_and_queue(name, expected_revision, destinations, approved)` | one job per destination; listing and portal quotas locked |
+| `publishing.retry / cancel / acknowledge(job_id, …)` | `accepted` only via `acknowledge` (partner evidence) |
+| `feeds.get_feeds(organization)` / `feeds.rotate_feed_token(organization, destination)` | |
+| `feeds.feed?token=…&format=xml\|json\|csv` | **public partner URL**; approved snapshots only; rate-limited and logged |
+| `connectors.prepare_connector / save_connector_settings / get_connector_catalog / test_connector_handshake` | |
+
+### CRM
+
+| Method | Notes |
+|---|---|
+| `crm.command(organization, command)` | `CrmCommand` from `lead-crm.ts`: intake, assign, stage, qualify, note, reply, consent, view, view-status, availability, spend |
+| `crm.update_routing / get_crm / get_channel_analytics / get_lead` | |
+| `webhooks.property_finder_lead / qatar_living_lead / meta_lead_ads / direct_inquiry` | signed: `X-Aqar-Timestamp` and `X-Aqar-Signature = hex(HMAC-SHA256(secret, f"{ts}.{body}"))`, 5-minute replay window; **fails closed** without `aqarpro_webhook_secret` |
+
+### Campaigns, billing, admin and public
+
+| Method | Notes |
+|---|---|
+| `campaigns.command(organization?, command)` | `CampaignCommand`; the campaign role is derived from the membership |
+| `billing.get_entitlements / preview_plan_change / apply_plan_change` | downgrade blocked by usage |
+| `billing.stripe_webhook` | verifies `Stripe-Signature` with `stripe_webhook_secret` |
+| `admin.*` | platform admin only: organizations, status, plans, moderation, verification, operations, audit |
+| `public.list_properties / get_property / get_branding` | guest-safe projections of approved snapshots |
+
+## Site configuration
+
+| Key | Purpose |
+|---|---|
+| `aqarpro_webhook_secret` | inbound lead webhooks and the Next `/api/enquiry` relay (`AQARPRO_WEBHOOK_SECRET`) |
+| `stripe_webhook_secret` | Stripe webhooks |
+
+**Aqar Platform Settings** (single DocType):
+
+| Setting | Purpose |
+|---|---|
+| `public_site_url` | frontend URL used in invitations and feed landing pages |
+| `feed_rate_limit_per_hour` | per-token feed fetch limit |
+| AI provider | `template` (default, no model) or OpenAI-compatible base URL, model and key |
+| `maintenance_mode` | pauses mutations |
+| `review_note_required` | requires a note on moderation decisions |
+
+Per-organization AI keys can instead be stored on an **OpenAI / LLM** Connector Config.
+
+## Demo data
+
+`bench --site aqarpro.local execute aqarpro.demo.seed` creates three fictional Doha organizations (Agency, Pro and Starter plans), each with members, properties, photos, publishing jobs, feed fetches, leads, viewings, channel spend and campaigns. All of it is created through the API functions above. Every demo user signs in with `MaxPro-Demo-2026!`:
+
+| Account | Role |
+|---|---|
+| `sara@demo.maxpro.qa` | Pearl Coast Realty owner |
+| `omar@demo.maxpro.qa` | Pearl Coast Realty manager |
+| `aisha@demo.maxpro.qa`, `karim@demo.maxpro.qa` | Pearl Coast Realty agents |
+| `yousef@demo.maxpro.qa` | Lusail Homes Brokerage broker |
+| `mariam@demo.maxpro.qa` | landlord |
+| `admin@demo.maxpro.qa` | platform admin |
+
+Re-running is a no-op once the demo organizations exist.

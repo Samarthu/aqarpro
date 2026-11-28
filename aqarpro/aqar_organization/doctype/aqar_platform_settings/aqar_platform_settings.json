@@ -1,0 +1,103 @@
+{
+ "actions": [],
+ "creation": "2026-11-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "maintenance_mode",
+  "review_note_required",
+  "public_site_url",
+  "feed_rate_limit_per_hour",
+  "ai_section",
+  "ai_provider",
+  "ai_base_url",
+  "ai_model",
+  "ai_api_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "maintenance_mode",
+   "fieldtype": "Check",
+   "label": "Maintenance Mode"
+  },
+  {
+   "fieldname": "review_note_required",
+   "fieldtype": "Check",
+   "label": "Require Moderation Note",
+   "default": "1"
+  },
+  {
+   "fieldname": "public_site_url",
+   "fieldtype": "Data",
+   "label": "Public Site URL",
+   "description": "Base URL of the MaxPro frontend used in feeds and invitations, e.g. https://app.example.com"
+  },
+  {
+   "fieldname": "feed_rate_limit_per_hour",
+   "fieldtype": "Int",
+   "label": "Feed Fetches Per Hour Per Token",
+   "default": "120"
+  },
+  {
+   "fieldname": "ai_section",
+   "fieldtype": "Section Break",
+   "label": "AI Provider"
+  },
+  {
+   "fieldname": "ai_provider",
+   "fieldtype": "Select",
+   "label": "AI Provider",
+   "options": "template\nopenai-compatible",
+   "default": "template",
+   "description": "template = deterministic fact-only drafts (no model)"
+  },
+  {
+   "fieldname": "ai_base_url",
+   "fieldtype": "Data",
+   "label": "OpenAI-compatible Base URL",
+   "default": "https://api.openai.com/v1"
+  },
+  {
+   "fieldname": "ai_model",
+   "fieldtype": "Data",
+   "label": "Model",
+   "default": "gpt-4o-mini"
+  },
+  {
+   "fieldname": "ai_api_key",
+   "fieldtype": "Password",
+   "label": "API Key"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar Organization",
+ "name": "Aqar Platform Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Aqar Platform Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1
+}

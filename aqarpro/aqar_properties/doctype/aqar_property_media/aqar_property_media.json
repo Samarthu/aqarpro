@@ -1,0 +1,106 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-03-19 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "image",
+  "is_cover",
+  "sort_order",
+  "watermarked_url",
+  "media_id",
+  "label",
+  "room",
+  "kind",
+  "availability",
+  "sample_key",
+  "processing_status"
+ ],
+ "fields": [
+  {
+   "fieldname": "image",
+   "fieldtype": "Attach Image",
+   "in_list_view": 1,
+   "label": "Image"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_cover",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Cover"
+  },
+  {
+   "default": "0",
+   "fieldname": "sort_order",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Sort Order",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "watermarked_url",
+   "fieldtype": "Data",
+   "label": "Watermarked URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "media_id",
+   "fieldtype": "Data",
+   "label": "Media ID",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "label": "Label",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "room",
+   "fieldtype": "Select",
+   "label": "Room",
+   "options": "Living room\nBedroom\nBathroom\nKitchen\nExterior\nFloor plan\nOther",
+   "default": "Other",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "image\nfloor-plan",
+   "default": "image"
+  },
+  {
+   "fieldname": "availability",
+   "fieldtype": "Select",
+   "label": "Availability",
+   "options": "sample\nuploaded\nmetadata-only\nunavailable",
+   "default": "uploaded"
+  },
+  {
+   "fieldname": "sample_key",
+   "fieldtype": "Data",
+   "label": "Sample Key"
+  },
+  {
+   "fieldname": "processing_status",
+   "fieldtype": "Select",
+   "label": "Processing",
+   "options": "pending\nclean\nfailed",
+   "default": "pending"
+  }
+ ],
+ "istable": 1,
+ "module": "Aqar Properties",
+ "name": "Aqar Property Media",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "modified": "2026-11-28 12:00:00.000000"
+}

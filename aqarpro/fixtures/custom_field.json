@@ -1,0 +1,384 @@
+[
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_aqarpro_section",
+  "fieldtype": "Section Break",
+  "insert_after": "address",
+  "label": "AqarPro",
+  "name": "CRM Organization-custom_aqarpro_section"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_org_type",
+  "fieldtype": "Select",
+  "insert_after": "custom_aqarpro_section",
+  "label": "Organization Type",
+  "options": "Private Landlord\nIndependent Broker\nReal Estate Agency",
+  "name": "CRM Organization-custom_org_type"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_moj_license",
+  "fieldtype": "Data",
+  "insert_after": "custom_org_type",
+  "label": "MOJ / RERA License",
+  "name": "CRM Organization-custom_moj_license"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_subscription",
+  "fieldtype": "Link",
+  "insert_after": "custom_moj_license",
+  "label": "Aqar Subscription",
+  "options": "Aqar Subscription",
+  "read_only": 1,
+  "name": "CRM Organization-custom_subscription"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_feed_token",
+  "fieldtype": "Data",
+  "insert_after": "custom_subscription",
+  "label": "Feed Token",
+  "read_only": 1,
+  "unique": 1,
+  "name": "CRM Organization-custom_feed_token"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_aqarpro_section",
+  "fieldtype": "Section Break",
+  "insert_after": "source",
+  "label": "AqarPro",
+  "name": "CRM Lead-custom_aqarpro_section"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_organization",
+  "fieldtype": "Link",
+  "insert_after": "custom_aqarpro_section",
+  "in_standard_filter": 1,
+  "label": "Tenant Organization",
+  "options": "CRM Organization",
+  "reqd": 0,
+  "name": "CRM Lead-custom_organization"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_property",
+  "fieldtype": "Link",
+  "insert_after": "custom_organization",
+  "label": "Property",
+  "options": "Aqar Property",
+  "name": "CRM Lead-custom_property"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_source_portal",
+  "fieldtype": "Select",
+  "insert_after": "custom_property",
+  "label": "Source Portal",
+  "options": "Property Finder\nQatar Living\nMeta Ads\nDirect Website\nWhatsApp\nManual",
+  "name": "CRM Lead-custom_source_portal"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_external_lead_id",
+  "fieldtype": "Data",
+  "insert_after": "custom_source_portal",
+  "label": "External Lead ID",
+  "unique": 1,
+  "name": "CRM Lead-custom_external_lead_id"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_whatsapp_notified",
+  "fieldtype": "Check",
+  "default": "0",
+  "insert_after": "custom_external_lead_id",
+  "label": "WhatsApp Notified",
+  "name": "CRM Lead-custom_whatsapp_notified"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_utm_campaign",
+  "fieldtype": "Data",
+  "insert_after": "custom_whatsapp_notified",
+  "label": "UTM Campaign",
+  "name": "CRM Lead-custom_utm_campaign"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Deal",
+  "fieldname": "custom_aqarpro_section",
+  "fieldtype": "Section Break",
+  "insert_after": "organization",
+  "label": "AqarPro",
+  "name": "CRM Deal-custom_aqarpro_section"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Deal",
+  "fieldname": "custom_organization",
+  "fieldtype": "Link",
+  "insert_after": "custom_aqarpro_section",
+  "label": "Tenant Organization",
+  "options": "CRM Organization",
+  "name": "CRM Deal-custom_organization"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Deal",
+  "fieldname": "custom_property",
+  "fieldtype": "Link",
+  "insert_after": "custom_organization",
+  "label": "Property",
+  "options": "Aqar Property",
+  "name": "CRM Deal-custom_property"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Deal",
+  "fieldname": "custom_commission_amount",
+  "fieldtype": "Currency",
+  "insert_after": "custom_property",
+  "label": "Commission Amount",
+  "options": "currency",
+  "name": "CRM Deal-custom_commission_amount"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_aqarpro_section",
+  "fieldtype": "Section Break",
+  "insert_after": "desk_theme",
+  "label": "AqarPro",
+  "name": "User-custom_aqarpro_section"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_default_crm_organization",
+  "fieldtype": "Link",
+  "insert_after": "custom_aqarpro_section",
+  "label": "Default CRM Organization",
+  "options": "CRM Organization",
+  "name": "User-custom_default_crm_organization"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_name_ar",
+  "fieldtype": "Data",
+  "insert_after": "custom_org_type",
+  "label": "Name (Arabic)",
+  "name": "CRM Organization-custom_name_ar"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_country",
+  "fieldtype": "Select",
+  "insert_after": "custom_name_ar",
+  "label": "Country",
+  "name": "CRM Organization-custom_country",
+  "options": "QA\nAE\nSA",
+  "default": "QA"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_business_name",
+  "fieldtype": "Data",
+  "insert_after": "custom_country",
+  "label": "Legal Business Name",
+  "name": "CRM Organization-custom_business_name"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_org_status",
+  "fieldtype": "Select",
+  "insert_after": "custom_business_name",
+  "label": "MaxPro Status",
+  "name": "CRM Organization-custom_org_status",
+  "options": "onboarding\nactive\nsuspended",
+  "default": "onboarding"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_verification_status",
+  "fieldtype": "Select",
+  "insert_after": "custom_org_status",
+  "label": "Verification Status",
+  "name": "CRM Organization-custom_verification_status",
+  "options": "verification-pending\nsubmitted\nverified\nrejected",
+  "default": "verification-pending"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_brand_name",
+  "fieldtype": "Data",
+  "insert_after": "custom_verification_status",
+  "label": "Brand Name",
+  "name": "CRM Organization-custom_brand_name"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_requested_domain",
+  "fieldtype": "Data",
+  "insert_after": "custom_brand_name",
+  "label": "Requested Domain",
+  "name": "CRM Organization-custom_requested_domain"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_domain_preview",
+  "fieldtype": "Check",
+  "insert_after": "custom_requested_domain",
+  "label": "Domain Preview Enabled",
+  "name": "CRM Organization-custom_domain_preview"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_settings",
+  "fieldtype": "JSON",
+  "insert_after": "custom_domain_preview",
+  "label": "MaxPro Settings",
+  "name": "CRM Organization-custom_settings"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Organization",
+  "fieldname": "custom_revision",
+  "fieldtype": "Int",
+  "insert_after": "custom_settings",
+  "label": "MaxPro Revision",
+  "name": "CRM Organization-custom_revision",
+  "default": "1",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_stage",
+  "fieldtype": "Select",
+  "insert_after": "custom_utm_campaign",
+  "label": "MaxPro Stage",
+  "name": "CRM Lead-custom_stage",
+  "options": "New\nContacted\nQualified\nViewing\nWon\nLost",
+  "default": "New"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_priority",
+  "fieldtype": "Select",
+  "insert_after": "custom_stage",
+  "label": "Priority",
+  "name": "CRM Lead-custom_priority",
+  "options": "Normal\nHigh",
+  "default": "Normal"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_qualification",
+  "fieldtype": "Select",
+  "insert_after": "custom_priority",
+  "label": "Qualification",
+  "name": "CRM Lead-custom_qualification",
+  "options": "Unreviewed\nQualified\nNot qualified",
+  "default": "Unreviewed"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_qualification_note",
+  "fieldtype": "Small Text",
+  "insert_after": "custom_qualification",
+  "label": "Qualification Note",
+  "name": "CRM Lead-custom_qualification_note"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_reply_allowed",
+  "fieldtype": "Check",
+  "insert_after": "custom_qualification_note",
+  "label": "Reply Consent",
+  "name": "CRM Lead-custom_reply_allowed"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_consent_at",
+  "fieldtype": "Datetime",
+  "insert_after": "custom_reply_allowed",
+  "label": "Consent Recorded At",
+  "name": "CRM Lead-custom_consent_at"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_preferred_channel",
+  "fieldtype": "Data",
+  "insert_after": "custom_consent_at",
+  "label": "Preferred Channel",
+  "name": "CRM Lead-custom_preferred_channel"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_source_at",
+  "fieldtype": "Datetime",
+  "insert_after": "custom_preferred_channel",
+  "label": "Source Event Time",
+  "name": "CRM Lead-custom_source_at"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_destination",
+  "fieldtype": "Data",
+  "insert_after": "custom_source_at",
+  "label": "Destination",
+  "name": "CRM Lead-custom_destination"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_campaign",
+  "fieldtype": "Link",
+  "insert_after": "custom_destination",
+  "label": "Campaign",
+  "name": "CRM Lead-custom_campaign",
+  "options": "Aqar Campaign"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_attribution",
+  "fieldtype": "JSON",
+  "insert_after": "custom_campaign",
+  "label": "Attribution History",
+  "name": "CRM Lead-custom_attribution"
+ }
+]

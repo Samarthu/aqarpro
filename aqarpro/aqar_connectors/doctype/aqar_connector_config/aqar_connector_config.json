@@ -1,0 +1,169 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "format:AQCON-{#####}",
+ "creation": "2026-03-19 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "organization",
+  "connector_type",
+  "is_active",
+  "sync_frequency",
+  "agreement_acknowledged",
+  "setup_guide_section",
+  "setup_notes",
+  "credentials_section",
+  "api_key",
+  "api_secret",
+  "account_identifier",
+  "whatsapp_account",
+  "sync_section",
+  "last_synced_at",
+  "last_sync_status",
+  "last_error"
+ ],
+ "fields": [
+  {
+   "fieldname": "organization",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Organization",
+   "options": "CRM Organization",
+   "reqd": 1
+  },
+  {
+   "fieldname": "connector_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Connector Type",
+   "options": "Property Finder\nQatar Living\nBayut / Dubizzle\nMeta Real Estate Catalog\nGoogle Ads\nGoogle Analytics 4\nOpenAI / LLM\nWhatsApp Business",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Active"
+  },
+  {
+   "default": "Real-time on Publish",
+   "fieldname": "sync_frequency",
+   "fieldtype": "Select",
+   "label": "Sync Frequency",
+   "options": "Real-time on Publish\nHourly\nEvery 2 Hours"
+  },
+  {
+   "fieldname": "agreement_acknowledged",
+   "fieldtype": "Check",
+   "label": "Partner Agreement Acknowledged"
+  },
+  {
+   "fieldname": "setup_guide_section",
+   "fieldtype": "Section Break",
+   "label": "Setup Guide"
+  },
+  {
+   "fieldname": "setup_notes",
+   "fieldtype": "Text Editor",
+   "label": "Setup Notes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "credentials_section",
+   "fieldtype": "Section Break",
+   "label": "Credentials"
+  },
+  {
+   "depends_on": "eval:['Property Finder','Meta Real Estate Catalog','Google Analytics 4','OpenAI / LLM','Qatar Living'].includes(doc.connector_type)",
+   "fieldname": "api_key",
+   "fieldtype": "Password",
+   "label": "API Key"
+  },
+  {
+   "depends_on": "eval:doc.connector_type=='Google Analytics 4'",
+   "fieldname": "api_secret",
+   "fieldtype": "Password",
+   "label": "API Secret",
+   "mandatory_depends_on": "eval:doc.connector_type=='Google Analytics 4'"
+  },
+  {
+   "depends_on": "eval:['Property Finder','Meta Real Estate Catalog','Google Analytics 4','OpenAI / LLM','Qatar Living','WhatsApp Business'].includes(doc.connector_type)",
+   "fieldname": "account_identifier",
+   "fieldtype": "Data",
+   "label": "Account Identifier",
+   "mandatory_depends_on": "eval:['Property Finder','Meta Real Estate Catalog','Google Analytics 4'].includes(doc.connector_type)"
+  },
+  {
+   "depends_on": "eval:doc.connector_type=='WhatsApp Business'",
+   "fieldname": "whatsapp_account",
+   "fieldtype": "Link",
+   "label": "WhatsApp Account",
+   "mandatory_depends_on": "eval:doc.connector_type=='WhatsApp Business'",
+   "options": "WA Account"
+  },
+  {
+   "fieldname": "sync_section",
+   "fieldtype": "Section Break",
+   "label": "Sync Status"
+  },
+  {
+   "fieldname": "last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Synced At",
+   "read_only": 1
+  },
+  {
+   "default": "Idle",
+   "fieldname": "last_sync_status",
+   "fieldtype": "Select",
+   "label": "Last Sync Status",
+   "options": "Idle\nSyncing\nHealthy\nFailed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "fieldtype": "Small Text",
+   "label": "Last Error",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar Connectors",
+ "name": "Aqar Connector Config",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Aqar Agency Admin",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Aqar Agent"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
