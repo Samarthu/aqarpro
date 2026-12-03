@@ -112,7 +112,21 @@ Per-organization AI keys can instead be stored on an **OpenAI / LLM** Connector 
 
 ## Demo data
 
-`bench --site aqarpro.local execute aqarpro.demo.seed` creates three fictional Doha organizations (Agency, Pro and Starter plans), each with members, properties, photos, publishing jobs, feed fetches, leads, viewings, channel spend and campaigns. All of it is created through the API functions above. Every demo user signs in with `MaxPro-Demo-2026!`:
+The demo dataset is three fictional Doha organizations (Agency, Pro and Starter plans), each with members, properties, photos, publishing jobs, feed fetches, leads, viewings, channel spend and campaigns. All of it is created through the API functions above. A deploy does not create it; use one of these:
+
+| Where | How |
+|---|---|
+| Production, without shell access | Desk → **Aqar Platform Settings** → **Load demo data** (System Manager). Enter a password for the demo users. The data is created in a background job, so a worker must be running. |
+| Production, on deploy | Add `"aqarpro_seed_demo": 1` and `"aqarpro_demo_password": "<10+ chars>"` to site config. The next `migrate` seeds the data; if seeding fails, the error goes to Error Log and the migrate still completes. |
+| Any bench | `bench --site <site> execute aqarpro.demo.seed --kwargs "{'password': '<10+ chars>'}"` |
+
+**Production rules:**
+- Outside developer mode, a password is required.
+- The developer default password `MaxPro-Demo-2026!` and the `admin@demo.maxpro.qa` platform-admin account are created only on developer-mode sites.
+- Maintenance mode must be off.
+- The AI step runs only with the offline template provider, so it never spends a real model key.
+
+Users:
 
 | Account | Role |
 |---|---|
@@ -121,6 +135,5 @@ Per-organization AI keys can instead be stored on an **OpenAI / LLM** Connector 
 | `aisha@demo.maxpro.qa`, `karim@demo.maxpro.qa` | Pearl Coast Realty agents |
 | `yousef@demo.maxpro.qa` | Lusail Homes Brokerage broker |
 | `mariam@demo.maxpro.qa` | landlord |
-| `admin@demo.maxpro.qa` | platform admin |
 
 Re-running is a no-op once the demo organizations exist.

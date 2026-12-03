@@ -1,6 +1,13 @@
 """Demo workspace data for MaxPro / AqarPro.
 
-    bench --site aqarpro.local execute aqarpro.demo.seed
+Three ways to create it:
+
+    bench --site aqarpro.local execute aqarpro.demo.seed          # local / any bench
+    Desk → Aqar Platform Settings → "Load demo data"              # production, no shell needed
+    site_config: "aqarpro_seed_demo": 1, "aqarpro_demo_password": "…" → next `migrate` (deploy)
+
+Production safety: outside developer mode a password must be supplied (button or site config);
+the shared default password and the demo platform-admin account are developer-mode only.
 
 Everything is created through the same API functions the MaxPro frontend calls (run as the
 demo users), so revisions, quotas, preflight, publishing jobs, feeds, routing and the audit
@@ -136,7 +143,7 @@ def _user(local: str, full_name: str) -> str:
 	if not frappe.db.exists("User", email):
 		from aqarpro.api.organizations import _create_user
 
-		_create_user(email, full_name, DEMO_PASSWORD)
+		_create_user(email, full_name, frappe.flags.aqar_demo_password or DEMO_PASSWORD)
 	return email
 
 
@@ -191,9 +198,12 @@ def _build_property(org: str, spec: dict) -> str:
 	rev = prop_api.attach_media(name=name, expected_revision=rev, file_url=url, room="Floor plan", kind="floor-plan", label="Floor plan")["property"]["revision"]
 
 	if spec.get("ai"):
+		from aqarpro.ai.gateway import resolve_provider
 		from aqarpro.api.ai import generate_listing_copy
 
-		generate_listing_copy(property_name=name, expected_revision=rev)
+		# Only the offline template provider: never spend a real model key on demo data.
+		if resolve_provider(org).kind == "template":
+			generate_listing_copy(property_name=name, expected_revision=rev)
 	if spec["stage"] == "media":
 		return name
 
@@ -298,20 +308,44 @@ def _platform_admin() -> str:
 	return email
 
 
-def seed():
+def _password(password: str | None) -> str:
+	password = (password or frappe.conf.get("aqarpro_demo_password") or "").strip()
+	if not password and frappe.conf.get("developer_mode"):
+		password = DEMO_PASSWORD
+	if len(password) < 10:
+		frappe.throw("Choose a demo password of at least 10 characters (or set aqarpro_demo_password in site config).")
+	return password
+
+
+def demo_present() -> bool:
+	return bool(frappe.db.exists("CRM Organization", ORGS[0]["name"]))
+
+
+def seed(password: str | None = None, notify_user: str | None = None):
+	"""Create the demo organizations. Returns a summary; a no-op when they already exist."""
 	from aqarpro.api.billing import apply_plan_change
 	from aqarpro.api.connectors import prepare_connector, save_connector_settings
 	from aqarpro.api.organizations import create_organization_records
+	from aqarpro.utils.command import _maintenance_on
 
-	if frappe.db.exists("CRM Organization", ORGS[0]["name"]):
-		print("Demo data already present. Sign in with any demo user (password below).")
+	if demo_present():
+		print("Demo data already present.")
 		_print_logins()
-		return
+		return _finish(notify_user, "Demo data is already present.")
+	if _maintenance_on():
+		frappe.throw("Turn off maintenance mode in Aqar Platform Settings before loading demo data.")
+	if not frappe.db.exists("Aqar Subscription Plan", {"plan_code": "agency"}):
+		from aqarpro.install import seed_subscription_plans
 
+		seed_subscription_plans()
+
+	frappe.flags.aqar_demo_password = _password(password)
 	original = frappe.session.user
 	frappe.flags.mute_emails = True
+	admin = None
 	try:
-		admin = _platform_admin()
+		if frappe.conf.get("developer_mode"):
+			admin = _platform_admin()
 		for spec in ORGS:
 			(owner_role, owner_local, owner_name), *others = spec["members"]
 			owner = _user(owner_local, owner_name)
@@ -343,14 +377,59 @@ def seed():
 		frappe.db.commit()
 	finally:
 		frappe.flags.mute_emails = False
+		frappe.flags.aqar_demo_password = None
 		frappe.set_user(original)
 	print("MaxPro demo data created.")
 	_print_logins(admin)
+	return _finish(notify_user, "MaxPro demo data created. Sign in as sara@demo.maxpro.qa with the demo password.")
+
+
+def _finish(notify_user: str | None, message: str) -> dict:
+	if notify_user:
+		frappe.publish_realtime("msgprint", {"message": message, "title": "Demo data", "indicator": "green"}, user=notify_user)
+	return {"message": message, "users": [f"{local}@{DOMAIN}" for spec in ORGS for _r, local, _n in spec["members"]]}
+
+
+@frappe.whitelist(methods=["POST"])
+def load_demo_data(password: str):
+	"""Desk button (Aqar Platform Settings). System Manager only; runs as a background job."""
+	frappe.only_for("System Manager")
+	if demo_present():
+		return {"status": "present", "message": "Demo data is already present."}
+	if len((password or "").strip()) < 10:
+		frappe.throw("Choose a demo password of at least 10 characters.")
+	frappe.enqueue("aqarpro.demo.seed_job", queue="long", timeout=1800, password=password.strip(), notify_user=frappe.session.user,
+		job_id="aqarpro-demo-seed", deduplicate=True)
+	return {"status": "queued", "message": "Creating demo data in the background. You will get a message when it is ready (about a minute)."}
+
+
+def seed_job(password: str, notify_user: str):
+	try:
+		seed(password=password, notify_user=notify_user)
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error("MaxPro demo data failed")
+		frappe.publish_realtime("msgprint", {"message": "Demo data could not be created. See Error Log (MaxPro demo data failed).", "title": "Demo data", "indicator": "red"}, user=notify_user)
+		frappe.db.commit()
+
+
+def seed_on_migrate():
+	"""Opt-in: site_config `aqarpro_seed_demo: 1` (+ `aqarpro_demo_password`) seeds on deploy/migrate.
+	Never breaks the migration: failures are logged."""
+	if not frappe.conf.get("aqarpro_seed_demo") or demo_present():
+		return
+	try:
+		seed()
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error("MaxPro demo data failed (migrate)")
+		frappe.db.commit()
 
 
 def _print_logins(admin: str | None = None):
-	print(f"Password for every demo user: {DEMO_PASSWORD}")
+	print("Demo users (password: the one you chose; MaxPro-Demo-2026! on developer sites by default):")
 	for spec in ORGS:
 		for role, local, full_name in spec["members"]:
 			print(f"  {spec['name']:<30} {role:<9} {local}@{DOMAIN}  ({full_name})")
-	print(f"  {'(platform admin)':<30} {'admin':<9} admin@{DOMAIN}")
+	if admin:
+		print(f"  {'(platform admin)':<30} {'admin':<9} {admin}")

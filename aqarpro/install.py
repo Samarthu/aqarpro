@@ -63,6 +63,9 @@ def after_install():
 def after_migrate():
 	create_roles()
 	seed_subscription_plans()
+	from aqarpro.demo import seed_on_migrate
+
+	seed_on_migrate()
 
 
 def create_roles():
