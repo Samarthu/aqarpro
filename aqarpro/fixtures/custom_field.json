@@ -212,7 +212,7 @@
   "fieldname": "custom_org_status",
   "fieldtype": "Select",
   "insert_after": "custom_business_name",
-  "label": "MaxPro Status",
+  "label": "AqarPro Status",
   "name": "CRM Organization-custom_org_status",
   "options": "onboarding\nactive\nsuspended",
   "default": "onboarding"
@@ -261,7 +261,7 @@
   "fieldname": "custom_settings",
   "fieldtype": "JSON",
   "insert_after": "custom_domain_preview",
-  "label": "MaxPro Settings",
+  "label": "AqarPro Settings",
   "name": "CRM Organization-custom_settings"
  },
  {
@@ -270,7 +270,7 @@
   "fieldname": "custom_revision",
   "fieldtype": "Int",
   "insert_after": "custom_settings",
-  "label": "MaxPro Revision",
+  "label": "AqarPro Revision",
   "name": "CRM Organization-custom_revision",
   "default": "1",
   "read_only": 1
@@ -281,7 +281,7 @@
   "fieldname": "custom_stage",
   "fieldtype": "Select",
   "insert_after": "custom_utm_campaign",
-  "label": "MaxPro Stage",
+  "label": "AqarPro Stage",
   "name": "CRM Lead-custom_stage",
   "options": "New\nContacted\nQualified\nViewing\nWon\nLost",
   "default": "New"

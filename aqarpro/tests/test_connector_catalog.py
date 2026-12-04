@@ -60,7 +60,7 @@ class TestCatalogCampaignsAI(IntegrationTestCase):
 
 	def test_campaign_approval_flow_and_invalidation(self):
 		c = campaigns.command(organization=self.org, command={"type": "create", "input": campaign_input(self.pid), "role": "editor"})["campaign"]
-		self.assertTrue(c["input"]["adminRequired"])  # organization default requires MaxPro approval
+		self.assertTrue(c["input"]["adminRequired"])  # organization default requires AqarPro approval
 		c = campaigns.command(command={"type": "transition", "id": c["id"], "revision": c["revision"], "action": "submit-policy", "role": "editor"})["campaign"]
 		c = campaigns.command(command={"type": "transition", "id": c["id"], "revision": c["revision"], "action": "review-policy", "role": "policy-reviewer"})["campaign"]
 		self.assertEqual(c["status"], "policy-reviewed")

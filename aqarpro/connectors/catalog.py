@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Mapping between MaxPro frontend connector ids and backend connector types.
+"""Mapping between AqarPro frontend connector ids and backend connector types.
 
 Mirrors `connectorCatalog` in maxpro/apps/web/src/lib/gemini-product.ts.
 """

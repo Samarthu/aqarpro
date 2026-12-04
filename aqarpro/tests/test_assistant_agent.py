@@ -140,7 +140,7 @@ class TestAssistantAgent(AgentTestCase):
 		name = ready_property(self.org)
 		self.session.db_set("open_property", name)
 		text = self.turn(
-			"make it 13k", _calls(("save_property", {"facts": {"priceQar": 13000}})), _final("Use MaxPro.")
+			"make it 13k", _calls(("save_property", {"facts": {"priceQar": 13000}})), _final("Use AqarPro.")
 		)
 		self.assertFalse(self._tool_results()[0]["ok"])
 		self.assertIn("whatsapp_login?key=", text)
@@ -329,7 +329,7 @@ class TestAssistantAgent(AgentTestCase):
 	def test_review_link_never_reaches_the_model(self):
 		self.turn("flat", _calls(("save_property", {"facts": RENT})), _final("Saved."))
 		text = self.turn("done", _calls(("review_link", {})), _final("Summary."))
-		self.assertRegex(text, r"^Summary\.\n\nOpen it in MaxPro: \S+whatsapp_login\?key=")
+		self.assertRegex(text, r"^Summary\.\n\nOpen it in AqarPro: \S+whatsapp_login\?key=")
 		self.turn("thanks", _final("You're welcome."))
 		sent = json.dumps(self.chat.call_args.args[1])
 		self.assertNotIn("whatsapp_login", sent)
@@ -412,7 +412,7 @@ class TestAssistantAgent(AgentTestCase):
 		doc.append("media", {"room": "Bedroom", "kind": "image", "image": "/files/d.jpg", "sort_order": 4})
 		card = agent.summary_card(self.session, doc)
 		self.assertIn("Photos: 4 — Living room, Bedroom ×2, Kitchen · Floor plan ✓", card)  # noqa: RUF001
-		self.assertIn("Nothing missing — review it in MaxPro.", card)
+		self.assertIn("Nothing missing — review it in AqarPro.", card)
 
 	def test_chat_missing_drops_web_only_items(self):
 		missing = agent.chat_missing(frappe.get_doc("Aqar Property", self._draft(self.org, self.owner, RENT)))

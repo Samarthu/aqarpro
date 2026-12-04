@@ -10,7 +10,7 @@ claimed by the client only selects which action is requested:
   editor           → campaign.edit
   policy-reviewer  → campaign.approve
   advertiser       → campaign.approve and business owner (owner / landlord / broker)
-  admin            → MaxPro platform administrator
+  admin            → AqarPro platform administrator
 
 No ad platform is called: `simulate` marks an approved campaign as handed off; real
 spend is recorded explicitly as Aqar Channel Cost rows.
@@ -410,7 +410,7 @@ def command(command: str | dict, organization: str | None = None):
 			if action in ("approve-admin", "simulate") and not fresh(c["advertiser"]):
 				errors.validation(_("Current-revision advertiser approval required."))
 			if action == "simulate" and c["input"]["adminRequired"] and not fresh(c["admin"]):
-				errors.validation(_("Current-revision MaxPro approval required."))
+				errors.validation(_("Current-revision AqarPro approval required."))
 			if action == "simulate":
 				prepared = {TYPE_TO_ID.get(t) for t in frappe.get_all("Aqar Connector Config", filters={"organization": org, "is_active": 1}, pluck="connector_type")}
 				if c["input"]["channel"] not in prepared:

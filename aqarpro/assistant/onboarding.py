@@ -50,10 +50,10 @@ COMMANDS = {
 NO_CODE = {"code_hash": None, "code_expires": None}
 DECIDE_OPTIONS = {"existing": ("existing", "create"), "invite": ("join", "not_now")}
 SYSTEM_SMART_FILL = (
-	"You read the first WhatsApp message someone sent to MaxPro, a Qatar real-estate listing platform. "
+	"You read the first WhatsApp message someone sent to AqarPro, a Qatar real-estate listing platform. "
 	"Return a JSON object with only the keys the message clearly answers: agency_name (their agency or "
 	'company name, as written), org_type ("agency", "broker" or "landlord"), has_account (true only if '
-	"they say they already use MaxPro) and has_property (true only if they describe a property they want "
+	"they say they already use AqarPro) and has_property (true only if they describe a property they want "
 	"to list, not one they are looking for). Return {} when unsure."
 )
 

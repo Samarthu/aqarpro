@@ -86,7 +86,7 @@ def apply_plan_change(organization: str, plan: str):
 	if blockers:
 		errors.capacity(_("Reduce usage before changing plan: {0}").format(", ".join(blockers)))
 	frappe.db.set_value("Aqar Subscription", sub.name, {"plan": target.name, "gateway_provider": frappe.db.get_value("Aqar Subscription", sub.name, "gateway_provider") or "Manual"})
-	current().audit("plan-selected", "Aqar Subscription", sub.name, note=f"{plan}; billing settlement handled outside MaxPro until a gateway is approved")
+	current().audit("plan-selected", "Aqar Subscription", sub.name, note=f"{plan}; billing settlement handled outside AqarPro until a gateway is approved")
 	return {"id": organization, "plan": plan, "organization": organization_dto(organization)}
 
 

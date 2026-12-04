@@ -1,6 +1,6 @@
-# MaxPro → AqarPro API guide
+# AqarPro web app → API guide
 
-Frappe 16 app `aqarpro`, consumed by the MaxPro Next.js frontend (`maxpro/apps/web`) when
+Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/web`) when
 `NEXT_PUBLIC_MAXPRO_DATA_MODE=frappe`.
 
 ## Transport and session
@@ -39,7 +39,7 @@ Frappe 16 app `aqarpro`, consumed by the MaxPro Next.js frontend (`maxpro/apps/w
   7. append-only `Aqar Audit Event`
 
   Denials are audited too.
-- **Desk isolation:** `permission_query_conditions` and `has_permission` hooks scope every MaxPro DocType and MaxPro-created CRM Leads to the user's organizations.
+- **Desk isolation:** `permission_query_conditions` and `has_permission` hooks scope every AqarPro DocType and AqarPro-created CRM Leads to the user's organizations.
 
 ## Endpoints (`aqarpro.api.*`)
 

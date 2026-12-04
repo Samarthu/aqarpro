@@ -3,7 +3,7 @@
 
 """Authenticated organization command boundary.
 
-Every tenant mutation exposed to the MaxPro frontend is wrapped with
+Every tenant mutation exposed to the AqarPro frontend is wrapped with
 `@org_command(...)` (below `@frappe.whitelist()`), which:
 
 1. derives the actor from the Frappe session (never from the payload),
@@ -163,7 +163,7 @@ def resolve_context(organization: str | None, permission: str | None, command: s
 		if status == "suspended":
 			raise_denied(organization, user, role, command, _("This organization is suspended."))
 		if _maintenance_on():
-			errors.unavailable(_("MaxPro is in maintenance mode. Changes are temporarily disabled."))
+			errors.unavailable(_("AqarPro is in maintenance mode. Changes are temporarily disabled."))
 
 	return CommandContext(
 		organization=organization,

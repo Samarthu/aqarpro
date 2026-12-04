@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Session bootstrap for the MaxPro frontend.
+"""Session bootstrap for the AqarPro frontend.
 
 Login itself uses Frappe's standard `POST /api/method/login` (usr, pwd), which
 sets an HTTP-only `sid` cookie. The frontend reaches Frappe through a same-origin
@@ -119,7 +119,7 @@ def whatsapp_login(key: str) -> None:
 			_("Link expired"),
 			_(
 				"This sign-in link has expired or was already used. "
-				"Send login to the MaxPro WhatsApp assistant for a new one."
+				"Send login to the AqarPro WhatsApp assistant for a new one."
 			),
 			http_status_code=403,
 			indicator_color="red",
@@ -148,7 +148,7 @@ def request_login_code(email: str) -> dict:
 	if user:
 		code = onboarding._new_code()
 		frappe.cache.set_value(_code_key(email), _code_hash(email, code), expires_in_sec=LOGIN_CODE_SECONDS)
-		onboarding._email(email, _("Your MaxPro sign-in code"), _code_email(code), redact=True)
+		onboarding._email(email, _("Your AqarPro sign-in code"), _code_email(code), redact=True)
 	return {"ok": True}
 
 
@@ -196,8 +196,8 @@ def _code_hash(email: str, code: str) -> str:
 
 def _code_email(code: str) -> str:
 	return (
-		f"<p>Your MaxPro sign-in code is <b>{code}</b>. It works for 10 minutes.</p>"
-		f'<p dir="rtl">رمز الدخول إلى ماكس برو هو <b>{code}</b>، وهو صالح لمدة 10 دقائق.</p>'
+		f"<p>Your AqarPro sign-in code is <b>{code}</b>. It works for 10 minutes.</p>"
+		f'<p dir="rtl">رمز الدخول إلى عقار برو هو <b>{code}</b>، وهو صالح لمدة 10 دقائق.</p>'
 		"<p>If you did not ask for this code, you can ignore this email.</p>"
 	)
 

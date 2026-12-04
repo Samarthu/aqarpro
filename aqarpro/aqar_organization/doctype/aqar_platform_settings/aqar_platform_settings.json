@@ -35,7 +35,7 @@
    "fieldname": "public_site_url",
    "fieldtype": "Data",
    "label": "Public Site URL",
-   "description": "Base URL of the MaxPro frontend used in feeds and invitations, e.g. https://app.example.com"
+   "description": "Base URL of the AqarPro frontend used in feeds and invitations, e.g. https://app.example.com"
   },
   {
    "fieldname": "feed_rate_limit_per_hour",
@@ -89,7 +89,7 @@
    "fieldtype": "Link",
    "label": "Assistant WhatsApp Account",
    "options": "WA Account",
-   "description": "The MaxPro-owned number the assistant answers on."
+   "description": "The AqarPro-owned number the assistant answers on."
   },
   {
    "fieldname": "assistant_stt_model",

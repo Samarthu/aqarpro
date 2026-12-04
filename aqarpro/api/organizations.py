@@ -347,12 +347,12 @@ def invite_member(organization: str, email: str, role: str, full_name: str = "")
 	try:
 		frappe.sendmail(
 			recipients=[email],
-			subject=_("You're invited to {0} on MaxPro").format(org_name),
+			subject=_("You're invited to {0} on AqarPro").format(org_name),
 			message=_("You have been invited to join {0} as {1}. Accept within {2} days: {3}").format(org_name, role, INVITE_DAYS, url),
 			delayed=True,
 		)
 	except Exception:
-		frappe.log_error("MaxPro invite email failed")
+		frappe.log_error("AqarPro invite email failed")
 	ctx.audit("invitation-sent", "Aqar Membership", member.name, 1, note=f"{email} as {role}")
 	return {"id": member.name, "inviteUrl": url, "member": membership_dto(member, member_aliases(organization))}
 

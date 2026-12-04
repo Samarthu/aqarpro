@@ -124,5 +124,5 @@ def meta_lead_ads():
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=120, seconds=60)
 def direct_inquiry():
-	"""Website enquiry; the MaxPro Next.js server signs it (browser never holds the secret)."""
+	"""Website enquiry; the AqarPro Next.js server signs it (browser never holds the secret)."""
 	return _ingest("Direct Website", name="name", phone="phone", email="email", event_id="inquiry_id")

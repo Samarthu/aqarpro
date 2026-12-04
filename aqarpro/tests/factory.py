@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Test fixtures for MaxPro backend tests (all created inside the test transaction)."""
+"""Test fixtures for AqarPro backend tests (all created inside the test transaction)."""
 
 from __future__ import annotations
 

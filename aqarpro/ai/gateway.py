@@ -241,7 +241,7 @@ def run(organization: str, user: str, kind: str, doc, fn, credits: int = 1) -> t
 	except Exception as exc:  # noqa: BLE001
 		refund_ai_credits(organization, credits)
 		frappe.db.set_value("Aqar AI Request Log", log.name, {"status": "refunded", "error": str(exc)[:500]})
-		frappe.log_error("MaxPro AI request failed")
+		frappe.log_error("AqarPro AI request failed")
 		if isinstance(exc, frappe.ValidationError):
 			raise
 		errors.unavailable(_("The AI provider could not complete this request. No credit was used."))

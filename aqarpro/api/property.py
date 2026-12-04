@@ -315,7 +315,7 @@ def strip_image_metadata(file_name: str) -> str:
 			clean.save(path, format=fmt if fmt in ("JPEG", "PNG", "WEBP") else "JPEG", quality=88)
 		return "clean"
 	except Exception:
-		frappe.log_error("MaxPro media processing failed")
+		frappe.log_error("AqarPro media processing failed")
 		return "failed"
 
 

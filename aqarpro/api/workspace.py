@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""One-call workspace hydration for the MaxPro frontend store.
+"""One-call workspace hydration for the AqarPro frontend store.
 
 Returns a `DemoState`-shaped payload (maxpro/apps/web/src/components/gemini/demo-provider.tsx)
 for the requested organization, scoped to the caller's membership.

@@ -92,5 +92,5 @@ def send_lead_reply(message_name: str):
 		send_message(to=lead.mobile_no, message=msg.text, reference_doctype="CRM Lead", reference_docname=lead.name)
 		msg.db_set("status", "sent")
 	except Exception:
-		frappe.log_error(title="MaxPro WhatsApp reply failed")
+		frappe.log_error(title="AqarPro WhatsApp reply failed")
 		msg.db_set("status", "failed")
