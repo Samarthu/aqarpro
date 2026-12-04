@@ -217,6 +217,9 @@ doc_events = {
 	"Aqar Connector Config": {
 		"validate": "aqarpro.utils.quotas.validate_connector_config",
 	},
+	"WA Message": {
+		"after_insert": "aqarpro.assistant.inbound.on_message",
+	},
 }
 
 # Scheduled Tasks

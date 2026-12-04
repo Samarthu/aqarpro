@@ -3,7 +3,7 @@
 
 """Typed API errors.
 
-The MaxPro frontend maps `exc_type` from the Frappe error envelope to its stable
+The AqarPro frontend maps `exc_type` from the Frappe error envelope to its stable
 DataError codes: forbidden | conflict | validation | capacity | unavailable.
 """
 

@@ -347,12 +347,12 @@ def invite_member(organization: str, email: str, role: str, full_name: str = "")
 	try:
 		frappe.sendmail(
 			recipients=[email],
-			subject=_("You're invited to {0} on MaxPro").format(org_name),
+			subject=_("You're invited to {0} on AqarPro").format(org_name),
 			message=_("You have been invited to join {0} as {1}. Accept within {2} days: {3}").format(org_name, role, INVITE_DAYS, url),
 			delayed=True,
 		)
 	except Exception:
-		frappe.log_error("MaxPro invite email failed")
+		frappe.log_error("AqarPro invite email failed")
 	ctx.audit("invitation-sent", "Aqar Membership", member.name, 1, note=f"{email} as {role}")
 	return {"id": member.name, "inviteUrl": url, "member": membership_dto(member, member_aliases(organization))}
 
@@ -400,6 +400,15 @@ def accept_invite(token: str, full_name: str = "", password: str = ""):
 			errors.forbidden(_("Sign out first: this invitation is for {0}.").format(member.email))
 		user = _create_user(member.email, _text(full_name or member.full_name, _("Full name"), 140), password)
 
+	activate_invite(member, user, full_name)
+	safe_commit()
+	if session_user == "Guest" and getattr(frappe.local, "login_manager", None):
+		frappe.local.login_manager.login_as(user)
+	return {"ok": True, "organizationId": member.organization}
+
+
+def activate_invite(member, user: str, full_name: str = "") -> None:
+	"""Make an Invited membership Active for `user` and their default organization; the caller commits."""
 	seats_cap = frappe.db.get_value(
 		"Aqar Subscription Plan",
 		frappe.db.get_value("Aqar Subscription", {"organization": member.organization}, "plan"),
@@ -416,10 +425,6 @@ def accept_invite(token: str, full_name: str = "", password: str = ""):
 
 	write_audit(organization=member.organization, actor=user, role=member.role, action="invitation-accepted", target_doctype="Aqar Membership", target_name=member.name, revision=member.revision, note=f"seat cap {seats_cap or 'unlimited'}")
 	frappe.db.set_value("User", user, "custom_default_crm_organization", member.organization, update_modified=False)
-	safe_commit()
-	if session_user == "Guest" and getattr(frappe.local, "login_manager", None):
-		frappe.local.login_manager.login_as(user)
-	return {"ok": True, "organizationId": member.organization}
 
 
 def _member_org(kwargs):

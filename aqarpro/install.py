@@ -25,6 +25,7 @@ PLANS = [
 		"max_active_listings": 3,
 		"max_connectors": 1,
 		"monthly_ai_credits": 5,
+		"monthly_assistant_messages": 300,
 		"max_team_seats": 1,
 		"allowed_connectors": [c for c in ALL_CONNECTORS if c != "Meta Real Estate Catalog"],
 	},
@@ -36,6 +37,7 @@ PLANS = [
 		"max_active_listings": 25,
 		"max_connectors": 2,
 		"monthly_ai_credits": 50,
+		"monthly_assistant_messages": 1500,
 		"max_team_seats": 1,
 		"allowed_connectors": ALL_CONNECTORS,
 	},
@@ -47,6 +49,7 @@ PLANS = [
 		"max_active_listings": 0,
 		"max_connectors": 0,
 		"monthly_ai_credits": 500,
+		"monthly_assistant_messages": 10000,
 		"max_team_seats": 25,
 		"allowed_connectors": ALL_CONNECTORS,
 	},
@@ -84,7 +87,7 @@ def seed_subscription_plans():
 		doc = frappe.get_doc("Aqar Subscription Plan", name) if name else frappe.new_doc("Aqar Subscription Plan")
 		if not name:
 			doc.plan_name = spec["plan_name"]
-		doc.update({k: spec[k] for k in ("plan_code", "monthly_price_qar", "max_active_listings", "max_connectors", "monthly_ai_credits", "max_team_seats")})
+		doc.update({k: spec[k] for k in ("plan_code", "monthly_price_qar", "max_active_listings", "max_connectors", "monthly_ai_credits", "monthly_assistant_messages", "max_team_seats")})
 		doc.set("allowed_connectors", [{"connector_type": c} for c in spec["allowed_connectors"]])
 		doc.save(ignore_permissions=True)
 	frappe.db.commit()

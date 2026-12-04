@@ -1,0 +1,163 @@
+{
+ "actions": [],
+ "autoname": "field:wa_profile",
+ "creation": "2026-12-04 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "wa_profile",
+  "user",
+  "organization",
+  "state",
+  "state_data",
+  "open_property",
+  "language",
+  "column_break_processing",
+  "context_start",
+  "last_message",
+  "processing_until",
+  "last_seen",
+  "paused",
+  "verification_section",
+  "code_hash",
+  "code_expires",
+  "code_attempts",
+  "locked_until",
+  "verified_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "wa_profile",
+   "fieldtype": "Link",
+   "label": "WhatsApp Profile",
+   "options": "WA Profile",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "organization",
+   "fieldtype": "Link",
+   "label": "Organization",
+   "options": "CRM Organization",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "new\norg_name\norg_type\nemail\ncode\ndecide\nactive",
+   "default": "new",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "state_data",
+   "fieldtype": "JSON",
+   "label": "State Data"
+  },
+  {
+   "fieldname": "open_property",
+   "fieldtype": "Link",
+   "label": "Open Property",
+   "options": "Aqar Property"
+  },
+  {
+   "fieldname": "language",
+   "fieldtype": "Select",
+   "label": "Language",
+   "options": "en\nar",
+   "default": "en"
+  },
+  {
+   "fieldname": "column_break_processing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "context_start",
+   "fieldtype": "Datetime",
+   "label": "Context Start"
+  },
+  {
+   "fieldname": "last_message",
+   "fieldtype": "Link",
+   "label": "Last Message",
+   "options": "WA Message"
+  },
+  {
+   "fieldname": "processing_until",
+   "fieldtype": "Datetime",
+   "label": "Processing Until"
+  },
+  {
+   "fieldname": "last_seen",
+   "fieldtype": "Datetime",
+   "label": "Last Seen"
+  },
+  {
+   "fieldname": "paused",
+   "fieldtype": "Check",
+   "label": "Paused"
+  },
+  {
+   "fieldname": "verification_section",
+   "fieldtype": "Section Break",
+   "label": "Verification"
+  },
+  {
+   "fieldname": "code_hash",
+   "fieldtype": "Data",
+   "label": "Code Hash",
+   "hidden": 1
+  },
+  {
+   "fieldname": "code_expires",
+   "fieldtype": "Datetime",
+   "label": "Code Expires"
+  },
+  {
+   "fieldname": "code_attempts",
+   "fieldtype": "Int",
+   "label": "Code Attempts"
+  },
+  {
+   "fieldname": "locked_until",
+   "fieldtype": "Datetime",
+   "label": "Locked Until"
+  },
+  {
+   "fieldname": "verified_at",
+   "fieldtype": "Datetime",
+   "label": "Verified At"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-04 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar Organization",
+ "name": "Aqar WhatsApp Session",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

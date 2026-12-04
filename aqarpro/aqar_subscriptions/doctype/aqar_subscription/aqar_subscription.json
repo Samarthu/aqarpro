@@ -13,6 +13,7 @@
   "current_period_start",
   "current_period_end",
   "ai_credits_used",
+  "assistant_messages_used",
   "billing_section",
   "gateway_provider",
   "gateway_customer_id",
@@ -67,6 +68,14 @@
    "non_negative": 1
   },
   {
+   "default": "0",
+   "fieldname": "assistant_messages_used",
+   "fieldtype": "Int",
+   "label": "Assistant Messages Used",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "billing_section",
    "fieldtype": "Section Break",
    "label": "Billing"
@@ -89,7 +98,7 @@
   }
  ],
  "links": [],
- "modified": "2026-03-19 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Subscriptions",
  "name": "Aqar Subscription",

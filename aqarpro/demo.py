@@ -1,4 +1,4 @@
-"""Demo workspace data for MaxPro / AqarPro.
+"""Demo workspace data for AqarPro.
 
 Three ways to create it:
 
@@ -9,7 +9,7 @@ Three ways to create it:
 Production safety: outside developer mode a password must be supplied (button or site config);
 the shared default password and the demo platform-admin account are developer-mode only.
 
-Everything is created through the same API functions the MaxPro frontend calls (run as the
+Everything is created through the same API functions the AqarPro frontend calls (run as the
 demo users), so revisions, quotas, preflight, publishing jobs, feeds, routing and the audit
 trail are all real. The data is fictional and clearly labelled; the photos are the stock
 fixtures from `maxpro/apps/web/public/demo-media` (see its README).
@@ -301,7 +301,7 @@ def _publishing_activity(org: str):
 
 
 def _platform_admin() -> str:
-	email = _user("admin", "MaxPro Operations")
+	email = _user("admin", "AqarPro Operations")
 	user = frappe.get_doc("User", email)
 	if "Aqar Platform Admin" not in [r.role for r in user.roles]:
 		user.add_roles("Aqar Platform Admin")
@@ -379,9 +379,9 @@ def seed(password: str | None = None, notify_user: str | None = None):
 		frappe.flags.mute_emails = False
 		frappe.flags.aqar_demo_password = None
 		frappe.set_user(original)
-	print("MaxPro demo data created.")
+	print("AqarPro demo data created.")
 	_print_logins(admin)
-	return _finish(notify_user, "MaxPro demo data created. Sign in as sara@demo.maxpro.qa with the demo password.")
+	return _finish(notify_user, "AqarPro demo data created. Sign in as sara@demo.maxpro.qa with the demo password.")
 
 
 def _finish(notify_user: str | None, message: str) -> dict:
@@ -408,8 +408,8 @@ def seed_job(password: str, notify_user: str):
 		seed(password=password, notify_user=notify_user)
 	except Exception:
 		frappe.db.rollback()
-		frappe.log_error("MaxPro demo data failed")
-		frappe.publish_realtime("msgprint", {"message": "Demo data could not be created. See Error Log (MaxPro demo data failed).", "title": "Demo data", "indicator": "red"}, user=notify_user)
+		frappe.log_error("AqarPro demo data failed")
+		frappe.publish_realtime("msgprint", {"message": "Demo data could not be created. See Error Log (AqarPro demo data failed).", "title": "Demo data", "indicator": "red"}, user=notify_user)
 		frappe.db.commit()
 
 
@@ -422,7 +422,7 @@ def seed_on_migrate():
 		seed()
 	except Exception:
 		frappe.db.rollback()
-		frappe.log_error("MaxPro demo data failed (migrate)")
+		frappe.log_error("AqarPro demo data failed (migrate)")
 		frappe.db.commit()
 
 

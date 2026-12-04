@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Frappe documents → MaxPro frontend DTOs (camelCase).
+"""Frappe documents → AqarPro frontend DTOs (camelCase).
 
 Shapes mirror the TypeScript domain types in maxpro/apps/web/src/lib:
 CanonicalProperty, DemoJob, CanonicalLead, CrmRepository, Campaign,
