@@ -56,10 +56,13 @@ class TestAssistantInbound(IntegrationTestCase):
 		frappe.db.set_single_value("Aqar Platform Settings", "assistant_enabled", 0)
 		incoming(self.account, PHONE, "Hi")
 		frappe.db.set_single_value("Aqar Platform Settings", "assistant_enabled", 1)
+		self.enqueue.assert_not_called()
+
+		# Production runs without a webhook secret and without developer_mode.
 		frappe.db.set_single_value("WA Settings", "webhook_secret", "")
 		with patch.dict(frappe.conf, {"developer_mode": 0}):
 			incoming(self.account, PHONE, "Hi")
-		self.enqueue.assert_not_called()
+		self.enqueue.assert_called_once()
 
 	def test_process_claims_each_message_once(self):
 		first = incoming(self.account, PHONE, "Hi")
