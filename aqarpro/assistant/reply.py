@@ -9,6 +9,8 @@ import secrets
 import frappe
 from whatsapp.whatsapp.api.messages import _submit
 
+from aqarpro.utils.command import safe_commit
+
 TEXTS = {
 	"en": {
 		"error": "Something went wrong on our side. Please try again.",
@@ -346,9 +348,12 @@ def _new_nonce(session) -> str:
 
 
 def _deliver(session, text: str, **fields) -> str:
+	"""Tries once more if the send failed, then commits: Meta's receipts for the message arrive within a second,
+	and the webhook drops those for a message it can't see yet."""
 	name = _submit_reply(session, text, fields)
 	if frappe.db.get_value("WA Message", name, "status") == "Failed":
 		name = _submit_reply(session, text, fields)
+	safe_commit()
 	return name
 
 
