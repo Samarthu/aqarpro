@@ -31,8 +31,8 @@ def _usable_media(doc):
 	return [r for r in doc.media or [] if r.availability == "uploaded" and r.image and r.processing_status != "failed"]
 
 
-def preflight(doc, destination: str) -> list[str]:
-	"""Server port of canonicalPreflight + destinationReadiness (canonical-property.ts, syndication-engine.ts)."""
+def canonical_missing(doc) -> list[str]:
+	"""What the property itself still lacks before any destination can take it (canonicalPreflight)."""
 	missing: list[str] = []
 	if not (doc.description_en or "").strip():
 		missing.append("English description")
@@ -63,7 +63,13 @@ def preflight(doc, destination: str) -> list[str]:
 	media = _usable_media(doc)
 	if len([r for r in media if r.kind == "image" and r.room not in ("Floor plan", "Other")]) < 3:
 		missing.append("At least three categorized media assets")
-	floor_plan = any(r.kind == "floor-plan" for r in media)
+	return missing
+
+
+def preflight(doc, destination: str) -> list[str]:
+	"""Server port of canonicalPreflight + destinationReadiness (canonical-property.ts, syndication-engine.ts)."""
+	missing = canonical_missing(doc)
+	floor_plan = any(r.kind == "floor-plan" for r in _usable_media(doc))
 	if destination in ("property-finder", "meta-catalog") and not floor_plan:
 		missing.append("Floor plan")
 	if doc.lifecycle == "archived":

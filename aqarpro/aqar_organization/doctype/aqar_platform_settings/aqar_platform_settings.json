@@ -12,7 +12,12 @@
   "ai_provider",
   "ai_base_url",
   "ai_model",
-  "ai_api_key"
+  "ai_api_key",
+  "assistant_section",
+  "assistant_enabled",
+  "assistant_whatsapp_account",
+  "assistant_stt_model",
+  "assistant_support_contact"
  ],
  "fields": [
   {
@@ -67,11 +72,41 @@
    "fieldname": "ai_api_key",
    "fieldtype": "Password",
    "label": "API Key"
+  },
+  {
+   "fieldname": "assistant_section",
+   "fieldtype": "Section Break",
+   "label": "WhatsApp Assistant"
+  },
+  {
+   "fieldname": "assistant_enabled",
+   "fieldtype": "Check",
+   "label": "Assistant Enabled",
+   "description": "Kill switch: when off, incoming WhatsApp messages get no assistant reply."
+  },
+  {
+   "fieldname": "assistant_whatsapp_account",
+   "fieldtype": "Link",
+   "label": "Assistant WhatsApp Account",
+   "options": "WA Account",
+   "description": "The MaxPro-owned number the assistant answers on."
+  },
+  {
+   "fieldname": "assistant_stt_model",
+   "fieldtype": "Data",
+   "label": "Speech-to-text Model",
+   "description": "Model for voice notes, served by the provider's /audio/transcriptions endpoint."
+  },
+  {
+   "fieldname": "assistant_support_contact",
+   "fieldtype": "Data",
+   "label": "Assistant Support Contact",
+   "description": "Shown when a user sends help."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Organization",
  "name": "Aqar Platform Settings",

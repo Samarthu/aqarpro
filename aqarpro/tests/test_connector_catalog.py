@@ -1,6 +1,9 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from aqarpro.ai.gateway import Provider
 from aqarpro.api import campaigns, property as prop_api
 from aqarpro.api.ai import generate_listing_copy
 from aqarpro.api.connectors import get_connector_catalog
@@ -22,6 +25,9 @@ class TestCatalogCampaignsAI(IntegrationTestCase):
 	def setUp(self):
 		self.org, self.owner = make_org("pro", organization_type="broker")
 		self.pid = ready_property(self.org)
+		patcher = patch("aqarpro.ai.gateway.platform_provider", return_value=Provider("template"))
+		patcher.start()
+		self.addCleanup(patcher.stop)
 		frappe.set_user(self.owner)
 
 	def tearDown(self):

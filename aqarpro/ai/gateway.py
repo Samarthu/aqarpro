@@ -3,19 +3,22 @@
 
 """Provider-agnostic AI gateway (GEM-03, GEM-21).
 
-- Prompts contain only reviewed canonical facts (no lead/customer data).
+- Listing-copy prompts contain only reviewed canonical facts (no lead/customer data).
+- Assistant chat sends staff WhatsApp messages to the platform provider. OpenRouter requests deny data
+  collection. Prompt bodies are never logged.
 - Credits are reserved under the subscription row lock and refunded on failure.
 - Every request is logged in `Aqar AI Request Log` (no prompt bodies, no PII).
 - Output is always a proposal that a human must accept.
 
 Providers:
 - org "OpenAI / LLM" connector (OpenAI-compatible chat completions; model in Account Identifier)
-- platform default from Aqar Platform Settings
+- platform default from Aqar Platform Settings (`platform_provider`, the only one the WhatsApp assistant uses)
 - "template": deterministic fact-only drafts when no model is configured
 """
 
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import dataclass
 
@@ -29,6 +32,7 @@ from aqarpro.utils import errors
 from aqarpro.utils.quotas import refund_ai_credits, reserve_ai_credits
 
 TIMEOUT = 45
+AUDIO_FORMATS = {"mpeg": "mp3", "mp4": "m4a", "x-m4a": "m4a", "x-wav": "wav"}
 
 
 @dataclass
@@ -47,11 +51,21 @@ def resolve_provider(organization: str) -> Provider:
 			settings = frappe.get_cached_doc("Aqar Platform Settings")
 			model = frappe.db.get_value("Aqar Connector Config", name, "account_identifier") or settings.ai_model or "gpt-4o-mini"
 			return Provider("openai-compatible", (settings.ai_base_url or "https://api.openai.com/v1").rstrip("/"), model, key)
-	settings = frappe.get_cached_doc("Aqar Platform Settings")
+	return platform_provider()
+
+
+def platform_provider() -> Provider:
+	"""The provider in Aqar Platform Settings, never an organization's own connector."""
+	settings = frappe.db.get_value(
+		"Aqar Platform Settings", None, ["ai_provider", "ai_base_url", "ai_model"], as_dict=True
+	)
 	if settings.ai_provider == "openai-compatible":
-		key = get_decrypted_password("Aqar Platform Settings", "Aqar Platform Settings", "ai_api_key", raise_exception=False)
+		key = get_decrypted_password(
+			"Aqar Platform Settings", "Aqar Platform Settings", "ai_api_key", raise_exception=False
+		)
 		if key:
-			return Provider("openai-compatible", (settings.ai_base_url or "https://api.openai.com/v1").rstrip("/"), settings.ai_model or "gpt-4o-mini", key)
+			base_url = (settings.ai_base_url or "https://api.openai.com/v1").rstrip("/")
+			return Provider("openai-compatible", base_url, settings.ai_model or "gpt-4o-mini", key)
 	return Provider("template")
 
 
@@ -119,24 +133,80 @@ def template_listing_copy(f: dict) -> dict:
 # --------------------------------------------------------------- provider
 
 
-def _chat_json(provider: Provider, system: str, user: dict) -> tuple[dict, dict]:
+def _post(provider: Provider, path: str, payload: dict, timeout: float) -> dict:
+	if "openrouter.ai" in provider.base_url:
+		payload = {**payload, "provider": {"data_collection": "deny"}}
 	resp = requests.post(
-		f"{provider.base_url}/chat/completions",
+		f"{provider.base_url}/{path}",
 		headers={"Authorization": f"Bearer {provider.api_key}", "Content-Type": "application/json"},
-		json={
+		json=payload,
+		timeout=timeout,
+	)
+	if resp.status_code == 429:
+		errors.unavailable(_("The AI provider is rate limiting requests. Try again shortly."))
+	resp.raise_for_status()
+	return resp.json()
+
+
+def _chat_json(provider: Provider, system: str, user: dict) -> tuple[dict, dict]:
+	body = _post(
+		provider,
+		"chat/completions",
+		{
 			"model": provider.model,
 			"messages": [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(user, ensure_ascii=False)}],
 			"temperature": 0.4,
 			"response_format": {"type": "json_object"},
 		},
-		timeout=TIMEOUT,
+		TIMEOUT,
 	)
-	if resp.status_code == 429:
-		errors.unavailable(_("The AI provider is rate limiting requests. Try again shortly."))
-	resp.raise_for_status()
-	body = resp.json()
 	content = body["choices"][0]["message"]["content"]
 	return json.loads(content), body.get("usage") or {}
+
+
+def chat(
+	provider: Provider, messages: list[dict], tools: list[dict] | None = None, timeout: float = TIMEOUT
+) -> tuple[dict, dict]:
+	"""One chat completion: (choices[0].message, usage). HTTP 429 raises AqarUnavailableError."""
+	payload = {"model": provider.model, "messages": messages}
+	if tools:
+		payload |= {"tools": tools, "tool_choice": "auto"}
+	body = _post(provider, "chat/completions", payload, timeout)
+	return body["choices"][0]["message"], body.get("usage") or {}
+
+
+def transcribe(provider: Provider, audio: bytes, mime_type: str, model: str, timeout: float = TIMEOUT) -> str:
+	subtype = mime_type.split(";")[0].strip().split("/")[-1].lower()
+	audio_input = {"data": base64.b64encode(audio).decode(), "format": AUDIO_FORMATS.get(subtype, subtype)}
+	body = _post(provider, "audio/transcriptions", {"model": model, "input_audio": audio_input}, timeout)
+	return body["text"].strip()
+
+
+def log_call(
+	organization: str,
+	user: str,
+	kind: str,
+	provider: Provider,
+	usage: dict,
+	status: str,
+	property_name: str | None = None,
+) -> None:
+	"""Log a model call that costs no AI credits; like every request log, without the prompt."""
+	frappe.get_doc(
+		{
+			"doctype": "Aqar AI Request Log",
+			"organization": organization,
+			"user": user,
+			"property": property_name,
+			"kind": kind,
+			"provider": provider.kind,
+			"model": provider.model,
+			"credits": 0,
+			"status": status,
+			"prompt_tokens": cint(usage.get("prompt_tokens")),
+			"completion_tokens": cint(usage.get("completion_tokens")),
+		}
+	).insert(ignore_permissions=True)
 
 
 SYSTEM_COPY = (

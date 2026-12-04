@@ -10,10 +10,16 @@ Next.js rewrite, so no cross-site cookies or CORS credentials are needed.
 
 from __future__ import annotations
 
+import secrets
+
 import frappe
+from frappe import _
 from frappe.sessions import get_csrf_token
 
 from aqarpro.utils.rbac import is_platform_admin
+
+LOGIN_LINK_SECONDS = 900
+DEFAULT_LOGIN_PATH = "/en/workspace"
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
@@ -80,3 +86,52 @@ def select_organization(organization: str):
 		frappe.throw("Not a member of this organization.", frappe.PermissionError)
 	frappe.db.set_value("User", frappe.session.user, "custom_default_crm_organization", organization, update_modified=False)
 	return {"ok": True, "organizationId": organization}
+
+
+def make_login_link(user: str, organization: str | None, path: str) -> str:
+	"""A single-use sign-in link (15 minutes) for the WhatsApp assistant; the key lives only in the cache."""
+	key = secrets.token_urlsafe(32)
+	frappe.cache.set_value(
+		f"aqar_wa_login:{key}",
+		{"user": user, "organization": organization, "path": _safe_path(path)},
+		expires_in_sec=LOGIN_LINK_SECONDS,
+	)
+	base = frappe.db.get_single_value("Aqar Platform Settings", "public_site_url") or "http://localhost:3000"
+	base = base.rstrip("/")
+	return f"{base}/frappe/api/method/aqarpro.api.session.whatsapp_login?key={key}"
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def whatsapp_login(key: str) -> None:
+	"""Not Frappe's `login_via_key`: its per-IP limit would be shared by every user behind the Next.js proxy."""
+	cache_key = f"aqar_wa_login:{key}"
+	link = frappe.cache.get_value(cache_key)
+	claimed = bool(link) and frappe.cache.delete(frappe.cache.make_key(cache_key)) == 1
+	user = link["user"] if claimed else None
+	if not user or not frappe.db.get_value("User", user, "enabled") or is_platform_admin(user):
+		frappe.respond_as_web_page(
+			_("Link expired"),
+			_(
+				"This sign-in link has expired or was already used. "
+				"Send login to the MaxPro WhatsApp assistant for a new one."
+			),
+			http_status_code=403,
+			indicator_color="red",
+		)
+		return
+	frappe.local.login_manager.login_as(user)
+	organization = link.get("organization")
+	if organization and frappe.db.exists(
+		"Aqar Membership", {"organization": organization, "user": user, "status": "Active"}
+	):
+		frappe.db.set_value("User", user, "custom_default_crm_organization", organization, update_modified=False)
+		frappe.local.flags.commit = True
+	frappe.local.response["type"] = "redirect"
+	frappe.local.response["location"] = _safe_path(link["path"])
+
+
+def _safe_path(path: str | None) -> str:
+	"""Same-site paths only: anything else (absolute URLs, //host, /\\host) becomes the workspace."""
+	if not path or not path.startswith("/") or path.startswith(("//", "/\\")):
+		return DEFAULT_LOGIN_PATH
+	return path

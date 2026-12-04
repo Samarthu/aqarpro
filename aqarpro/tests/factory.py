@@ -8,6 +8,7 @@ from __future__ import annotations
 import uuid
 
 import frappe
+from whatsapp.whatsapp.doctype.wa_profile.wa_profile import get_or_create_profile
 
 from aqarpro.api.organizations import create_organization_records
 
@@ -68,3 +69,27 @@ def prepare(org: str, connector_id: str):
 	from aqarpro.api.connectors import prepare_connector
 
 	return prepare_connector(organization=org, connector_id=connector_id, prepared=True, acknowledged=True)
+
+
+def make_wa_account() -> str:
+	frappe.set_user("Administrator")
+	account = frappe.get_doc({"doctype": "WA Account", "account_name": unique("Bot"), "status": "Active", "phone_id": unique("phone"),
+		"business_id": "test_biz", "app_id": "test_app", "access_token": "test_token"}).insert(ignore_permissions=True)
+	return account.name
+
+
+def make_bot_account() -> str:
+	"""A WA Account wired as the assistant number, with signed webhooks."""
+	account = make_wa_account()
+	frappe.db.set_single_value("Aqar Platform Settings", {"assistant_enabled": 1, "assistant_whatsapp_account": account})
+	frappe.db.set_single_value("WA Settings", "webhook_secret", "test-secret")
+	return account
+
+
+def incoming(account: str, phone: str, text: str = "", **fields) -> frappe._dict:
+	profile = get_or_create_profile(phone_number=phone, account_name=account, profile_name="Ahmed")
+	doc = frappe.get_doc({"doctype": "WA Message", "direction": "Incoming", "to": profile, "whatsapp_account": account,
+		"message": text, "status": "Sent", **fields})
+	doc.flags.ignore_permissions = True
+	doc.submit()
+	return frappe._dict(doc.as_dict())

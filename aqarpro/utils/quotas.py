@@ -188,6 +188,27 @@ def reserve_ai_credits(organization: str, credits: int = 1) -> None:
 	frappe.db.set_value("Aqar Subscription", sub.name, "ai_credits_used", used + credits, update_modified=False)
 
 
+def check_assistant_allowance(organization: str) -> None:
+	cap = limit(get_plan_for_org(organization).monthly_assistant_messages)
+	sub = frappe.db.get_value(
+		"Aqar Subscription",
+		{"organization": organization},
+		["assistant_messages_used", "current_period_end"],
+		as_dict=True,
+	)
+	period_over = sub.current_period_end and getdate(sub.current_period_end) < getdate(today())
+	used = 0 if period_over else int(sub.assistant_messages_used or 0)
+	if cap is not None and used >= cap:
+		errors.capacity(_("Monthly WhatsApp assistant limit reached ({0}/{1}).").format(used, cap))
+
+
+def count_assistant_turn(organization: str) -> None:
+	sub = lock_subscription(organization)
+	roll_period_if_needed(sub)
+	used = int(frappe.db.get_value("Aqar Subscription", sub.name, "assistant_messages_used") or 0)
+	frappe.db.set_value("Aqar Subscription", sub.name, "assistant_messages_used", used + 1, update_modified=False)
+
+
 def refund_ai_credits(organization: str, credits: int = 1) -> None:
 	sub = lock_subscription(organization)
 	used = int(sub.ai_credits_used or 0)
@@ -200,7 +221,12 @@ def roll_period_if_needed(sub) -> None:
 		frappe.db.set_value(
 			"Aqar Subscription",
 			sub.name,
-			{"current_period_start": start, "current_period_end": add_months(start, 1), "ai_credits_used": 0},
+			{
+				"current_period_start": start,
+				"current_period_end": add_months(start, 1),
+				"ai_credits_used": 0,
+				"assistant_messages_used": 0,
+			},
 			update_modified=False,
 		)
 

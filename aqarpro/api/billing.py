@@ -23,6 +23,7 @@ from aqarpro.utils import errors
 from aqarpro.utils.command import current, org_command, org_read
 from aqarpro.utils.quotas import (
 	get_plan_for_org,
+	limit,
 	lock_subscription,
 	plan_blockers,
 	plan_code,
@@ -47,7 +48,7 @@ def get_entitlements(organization: str):
 	sub = frappe.db.get_value(
 		"Aqar Subscription",
 		{"organization": organization},
-		["name", "status", "current_period_start", "current_period_end", "gateway_provider"],
+		["name", "status", "current_period_start", "current_period_end", "gateway_provider", "assistant_messages_used"],
 		as_dict=True,
 	)
 	plan = get_plan_for_org(organization)
@@ -55,6 +56,10 @@ def get_entitlements(organization: str):
 		"plan": plan_code(plan),
 		"terms": plan_terms(plan),
 		"usage": usage(organization),
+		"assistant": {
+			"used": int(sub.assistant_messages_used or 0) if sub else 0,
+			"limit": limit(plan.monthly_assistant_messages),
+		},
 		"subscription": {
 			"status": sub.status if sub else None,
 			"periodStart": iso(sub.current_period_start) if sub else None,
