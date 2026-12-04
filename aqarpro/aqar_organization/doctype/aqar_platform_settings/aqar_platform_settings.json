@@ -16,6 +16,7 @@
   "assistant_section",
   "assistant_enabled",
   "assistant_whatsapp_account",
+  "assistant_whatsapp_number",
   "assistant_stt_model",
   "assistant_support_contact"
  ],
@@ -90,6 +91,12 @@
    "label": "Assistant WhatsApp Account",
    "options": "WA Account",
    "description": "The AqarPro-owned number the assistant answers on."
+  },
+  {
+   "fieldname": "assistant_whatsapp_number",
+   "fieldtype": "Data",
+   "label": "Assistant WhatsApp Number",
+   "description": "The assistant number in international format, e.g. +974 5000 0000. The website shows a Chat on WhatsApp button for it."
   },
   {
    "fieldname": "assistant_stt_model",

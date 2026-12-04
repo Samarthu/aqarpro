@@ -9,6 +9,8 @@ import secrets
 import frappe
 from whatsapp.whatsapp.api.messages import _submit
 
+from aqarpro.utils.command import safe_commit
+
 TEXTS = {
 	"en": {
 		"error": "Something went wrong on our side. Please try again.",
@@ -94,6 +96,12 @@ TEXTS = {
 		"card_floor_plan": "Floor plan ✓",
 		"card_missing": "Still missing: {items}",
 		"card_complete": "Nothing missing — review it in AqarPro.",
+		"copy_header": "📝 *Proposed listing text* (not saved yet)",
+		"copy_header_saved": "📝 *Listing text* (saved ✅)",
+		"copy_title_en": "*English title:*",
+		"copy_description_en": "*English description:*",
+		"copy_title_ar": "*Arabic title:*",
+		"copy_description_ar": "*Arabic description:*",
 		"media_cap": "I took the first 12 photos or files. Please send the rest in another message.",
 		"media_failed": "I couldn't download one of your files. Please send it again.",
 		"send_photos": "I can only use photos (JPG, PNG or WebP) and PDF floor plans. Please send photos instead.",
@@ -107,6 +115,8 @@ TEXTS = {
 		"linked_email_subject": "A WhatsApp number was linked to your AqarPro account",
 		"linked_email_body": "The WhatsApp number ending in {last4} was linked to your AqarPro account. "
 		"If this wasn't you, contact AqarPro support right away.",
+		"lead_alert": "🔔 New lead for {org}: {name}\nPhone: {phone}\nProperty: {property}\nSource: {source}\n"
+		"Open your leads in AqarPro: {url}",
 	},
 	"ar": {
 		"error": "حدث خطأ من جهتنا. يرجى المحاولة مرة أخرى.",
@@ -190,6 +200,12 @@ TEXTS = {
 		"card_floor_plan": "مخطط الطابق ✓",
 		"card_missing": "ما زال ناقصًا: {items}",
 		"card_complete": "لا شيء ناقص — راجعه في عقار برو.",
+		"copy_header": "📝 *النص المقترح للإعلان* (لم يُحفظ بعد)",
+		"copy_header_saved": "📝 *نص الإعلان* (تم الحفظ ✅)",
+		"copy_title_en": "*العنوان بالإنجليزية:*",
+		"copy_description_en": "*الوصف بالإنجليزية:*",
+		"copy_title_ar": "*العنوان بالعربية:*",
+		"copy_description_ar": "*الوصف بالعربية:*",
 		"media_cap": "أخذت أول 12 صورة أو ملفًا. أرسل الباقي في رسالة أخرى.",
 		"media_failed": "تعذر تنزيل أحد ملفاتك. أرسله مرة أخرى من فضلك.",
 		"send_photos": "يمكنني استخدام الصور (JPG أو PNG أو WebP) ومخططات الطوابق بصيغة PDF فقط. أرسل صورًا بدلًا من ذلك.",
@@ -203,6 +219,8 @@ TEXTS = {
 		"linked_email_subject": "تم ربط رقم واتساب بحسابك في عقار برو",
 		"linked_email_body": "تم ربط رقم واتساب المنتهي بـ {last4} بحسابك في عقار برو. "
 		"إذا لم تكن أنت فتواصل مع دعم عقار برو فورًا.",
+		"lead_alert": "🔔 عميل محتمل جديد لـ {org}: {name}\nالهاتف: {phone}\nالعقار: {property}\nالمصدر: {source}\n"
+		"افتح العملاء في عقار برو: {url}",
 	},
 }
 
@@ -218,6 +236,17 @@ ROOM_NAMES_AR = {
 	"Floor plan": "مخطط الطابق",
 	"Other": "أخرى",
 }
+PROPERTY_TYPES_AR = {
+	"Apartment": "شقة",
+	"Villa": "فيلا",
+	"Townhouse": "تاون هاوس",
+	"Penthouse": "بنتهاوس",
+	"Compound": "فيلا في مجمع سكني",
+	"Commercial office": "مكتب تجاري",
+	"Studio": "استوديو",
+	"Land": "أرض",
+}
+FURNISHING_AR = {"Furnished": "مفروش", "Semi-furnished": "شبه مفروش", "Unfurnished": "غير مفروش"}
 TITLES_AND_DESCRIPTIONS = ("titles and descriptions", "العناوين والأوصاف")
 MISSING_LABELS = {
 	"English description": TITLES_AND_DESCRIPTIONS,
@@ -264,18 +293,19 @@ def update_state(session, **values) -> frappe._dict:
 	return data
 
 
-def send_text(session, text: str) -> str:
-	return _deliver(session, text[:TEXT_LIMIT])
+def send_text(session, text: str, ai: bool = False, **fields) -> str:
+	"""`ai` marks text the model wrote; everything else reaches the model as an automatic AqarPro message."""
+	return _deliver(session, text[:TEXT_LIMIT], custom_ai_reply=int(ai), **fields)
 
 
-def send_buttons(session, text: str, buttons: list[tuple[str, str]]) -> str:
+def send_buttons(session, text: str, buttons: list[tuple[str, str]], ai: bool = False) -> str:
 	nonce = _new_nonce(session)
 	titles = _titles([title for _value, title in buttons], BUTTON_TITLE_LIMIT)
 	rows = [
 		{"button_id": f"{nonce}:{value}", "title": title}
 		for (value, _title), title in zip(buttons, titles, strict=True)
 	]
-	return _deliver(session, text[:INTERACTIVE_TEXT_LIMIT], interactive_buttons=rows)
+	return _deliver(session, text[:INTERACTIVE_TEXT_LIMIT], interactive_buttons=rows, custom_ai_reply=int(ai))
 
 
 def send_list(session, text: str, rows: list[tuple[str, str]]) -> str:
@@ -317,14 +347,17 @@ def _new_nonce(session) -> str:
 	return nonce
 
 
-def _deliver(session, text: str, **interactive) -> str:
-	name = _submit_reply(session, text, interactive)
+def _deliver(session, text: str, **fields) -> str:
+	"""Tries once more if the send failed, then commits: Meta's receipts for the message arrive within a second,
+	and the webhook drops those for a message it can't see yet."""
+	name = _submit_reply(session, text, fields)
 	if frappe.db.get_value("WA Message", name, "status") == "Failed":
-		name = _submit_reply(session, text, interactive)
+		name = _submit_reply(session, text, fields)
+	safe_commit()
 	return name
 
 
-def _submit_reply(session, text: str, interactive: dict) -> str:
+def _submit_reply(session, text: str, fields: dict) -> str:
 	doc = frappe.get_doc(
 		{
 			"doctype": "WA Message",
@@ -334,7 +367,7 @@ def _submit_reply(session, text: str, interactive: dict) -> str:
 			"message": text,
 			"reference_doctype": "Aqar WhatsApp Session",
 			"reference_docname": session.name,
-			**interactive,
+			**fields,
 		}
 	).insert(ignore_permissions=True)
 	_submit(doc, "WhatsApp assistant reply failed")

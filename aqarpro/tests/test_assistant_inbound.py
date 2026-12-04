@@ -125,6 +125,20 @@ class TestAssistantInbound(IntegrationTestCase):
 		reply.send_buttons(session, "Pick again", [("agency", "Agency")])
 		self.assertIsNone(reply.tapped(session, tap))
 
+	def test_each_reply_is_committed_once_sent(self):
+		"""Meta's receipts arrive within a second of a send, and the webhook drops those for a message it can't
+		see yet: replies committed only when the turn ends stayed "Sent" for good."""
+		session = inbound.get_session(incoming(self.account, PHONE, "Hi").to)
+		committed = []
+		with patch.object(
+			reply,
+			"safe_commit",
+			side_effect=lambda: committed.append(len(self._outgoing(session.wa_profile))),
+		):
+			reply.send_text(session, "card")
+			reply.send_buttons(session, "Per month or per year?", [("m", "Per month"), ("y", "Per year")])
+		self.assertEqual(committed, [1, 2])
+
 	def test_send_buttons_truncates_titles(self):
 		session = inbound.get_session(incoming(self.account, PHONE, "Hi").to)
 		name = reply.send_buttons(session, "Pick", [("x", "Use Gulf Homes Simulation"), ("y", "A" * 20)])
