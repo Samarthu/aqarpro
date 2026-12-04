@@ -2,7 +2,9 @@ from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import frappe
+from frappe.auth import CookieManager
 from frappe.tests import IntegrationTestCase
+from werkzeug.wrappers import Response
 
 from aqarpro.api.session import make_login_link, whatsapp_login
 from aqarpro.tests.factory import make_org, make_user
@@ -31,6 +33,23 @@ class TestLoginLink(IntegrationTestCase):
 		response = self._open(link)
 		self.login_manager.login_as.assert_called_once()
 		self.assertEqual(response.http_status_code, 403)
+
+	def test_login_link_survives_a_stale_session_cookie(self):
+		# A request carrying an expired session queues the session cookies for deletion, and Frappe deletes
+		# after it sets, so the fresh sid would be wiped and the member land on sign-in.
+		cookies = CookieManager()
+		patcher = patch.object(frappe.local, "cookie_manager", cookies, create=True)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		cookies.delete_cookie(["full_name", "user_id", "sid", "user_image", "system_user"])
+		self.login_manager.login_as.side_effect = lambda user: cookies.set_cookie(
+			"sid", "fresh-sid", httponly=True
+		)
+		self._open(make_login_link(make_user(), None, "/en/workspace"))
+		response = Response()
+		cookies.flush_cookies(response)
+		sid = [header for header in response.headers.getlist("Set-Cookie") if header.startswith("sid=")]
+		self.assertTrue(sid[-1].startswith("sid=fresh-sid"), sid)
 
 	def test_login_link_sets_default_org(self):
 		org, owner = make_org()

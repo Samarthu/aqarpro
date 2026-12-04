@@ -120,6 +120,11 @@ def whatsapp_login(key: str) -> None:
 		)
 		return
 	frappe.local.login_manager.login_as(user)
+	# A stale session cookie on this request queued the session cookies for deletion, and Frappe deletes
+	# after it sets: keep the ones the new session just set, or the member lands signed out.
+	cookies = getattr(frappe.local, "cookie_manager", None)
+	if cookies:
+		cookies.to_delete = [key for key in cookies.to_delete if key not in cookies.cookies]
 	organization = link.get("organization")
 	if organization and frappe.db.exists(
 		"Aqar Membership", {"organization": organization, "user": user, "status": "Active"}
