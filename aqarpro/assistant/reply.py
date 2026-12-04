@@ -28,6 +28,7 @@ TEXTS = {
 		"ask_email": "Your email for MaxPro? By continuing you accept the Terms: {terms}",
 		"email_invalid": "That doesn't look like an email address. Please type it again.",
 		"ask_code": "I sent a 6-digit code to {email}. Type it here. It expires in 10 minutes.",
+		"ask_resend": "There's no active code for {email}. Tap *Resend code* to get a new one.",
 		"btn_resend": "Resend code",
 		"btn_change": "Change email",
 		"code_wrong": "That code isn't right or has expired.",
@@ -35,6 +36,7 @@ TEXTS = {
 		"code_limit": "Too many codes were requested. Please try again in an hour.",
 		"email_failed": "I couldn't send the email just now. Please try again in a few minutes.",
 		"account_unavailable": "This account can't be used with the WhatsApp assistant. Please use MaxPro on the web.",
+		"admin_email": "This email belongs to an admin account, which can't be used on WhatsApp. Please use a different email.",
 		"existing_choice": "Welcome back! You already have access to {org}.",
 		"btn_existing": "Use {org}",
 		"btn_create_named": "Create {agency}",
@@ -77,6 +79,21 @@ TEXTS = {
 		"agent_stopped": "I stopped there because it was taking too long. Anything already saved is kept. "
 		"Send your next message to carry on.",
 		"review_link": "Open it in MaxPro: {link}\nThe link works once, for 15 minutes.",
+		"card_property": "Property",
+		"card_rent": "for rent",
+		"card_sale": "for sale",
+		"card_price": "QAR {price}",
+		"card_month": " / month",
+		"card_year": " / year",
+		"card_beds": "{n} bed",
+		"card_baths": "{n} bath",
+		"card_area": "{n} m²",
+		"card_permit": "Permit: {permit}",
+		"card_photos": "Photos: {count} — {rooms}",
+		"card_room_count": "{room} ×{n}",
+		"card_floor_plan": "Floor plan ✓",
+		"card_missing": "Still missing: {items}",
+		"card_complete": "Nothing missing — review it in MaxPro.",
 		"media_cap": "I took the first 12 photos or files. Please send the rest in another message.",
 		"media_failed": "I couldn't download one of your files. Please send it again.",
 		"send_photos": "I can only use photos (JPG, PNG or WebP) and PDF floor plans. Please send photos instead.",
@@ -109,6 +126,7 @@ TEXTS = {
 		"ask_email": "ما بريدك الإلكتروني لماكس برو؟ بالمتابعة توافق على الشروط: {terms}",
 		"email_invalid": "هذا لا يبدو بريدًا إلكترونيًا صحيحًا. اكتبه مرة أخرى.",
 		"ask_code": "أرسلت رمزًا من 6 أرقام إلى {email}. اكتبه هنا. صلاحيته 10 دقائق.",
+		"ask_resend": "لا يوجد رمز صالح الآن للبريد {email}. اضغط *إعادة إرسال الرمز* لإرسال رمز جديد.",
 		"btn_resend": "إعادة إرسال الرمز",
 		"btn_change": "تغيير البريد",
 		"code_wrong": "الرمز غير صحيح أو انتهت صلاحيته.",
@@ -116,6 +134,7 @@ TEXTS = {
 		"code_limit": "طُلبت رموز كثيرة. حاول مرة أخرى بعد ساعة.",
 		"email_failed": "تعذّر إرسال البريد الآن. حاول مرة أخرى بعد بضع دقائق.",
 		"account_unavailable": "لا يمكن استخدام هذا الحساب مع مساعد واتساب. استخدم ماكس برو على الويب.",
+		"admin_email": "هذا البريد لحساب مسؤول ولا يمكن استخدامه في واتساب. استخدم بريدًا آخر.",
 		"existing_choice": "أهلًا بعودتك! لديك وصول إلى {org}.",
 		"btn_existing": "استخدم {org}",
 		"btn_create_named": "إنشاء {agency}",
@@ -156,6 +175,21 @@ TEXTS = {
 		"أرسل *تغيير الوكالة* أو *مساعدة*.",
 		"agent_stopped": "توقفت هنا لأن الأمر استغرق وقتًا طويلًا. ما حُفظ يبقى محفوظًا. أرسل رسالتك التالية للمتابعة.",
 		"review_link": "افتحه في ماكس برو: {link}\nالرابط يعمل مرة واحدة لمدة 15 دقيقة.",
+		"card_property": "عقار",
+		"card_rent": "للإيجار",
+		"card_sale": "للبيع",
+		"card_price": "{price} ر.ق",
+		"card_month": " / شهر",
+		"card_year": " / سنة",
+		"card_beds": "غرف النوم: {n}",
+		"card_baths": "الحمامات: {n}",
+		"card_area": "{n} م²",
+		"card_permit": "رقم التصريح: {permit}",
+		"card_photos": "الصور: {count} — {rooms}",
+		"card_room_count": "{room} ×{n}",
+		"card_floor_plan": "مخطط الطابق ✓",
+		"card_missing": "ما زال ناقصًا: {items}",
+		"card_complete": "لا شيء ناقص — راجعه في ماكس برو.",
 		"media_cap": "أخذت أول 12 صورة أو ملفًا. أرسل الباقي في رسالة أخرى.",
 		"media_failed": "تعذر تنزيل أحد ملفاتك. أرسله مرة أخرى من فضلك.",
 		"send_photos": "يمكنني استخدام الصور (JPG أو PNG أو WebP) ومخططات الطوابق بصيغة PDF فقط. أرسل صورًا بدلًا من ذلك.",
@@ -175,11 +209,34 @@ TEXTS = {
 TEXT_LIMIT = 4096
 INTERACTIVE_TEXT_LIMIT = 1024
 BUTTON_TITLE_LIMIT = 20
+ROOM_NAMES_AR = {
+	"Living room": "غرفة المعيشة",
+	"Bedroom": "غرفة نوم",
+	"Bathroom": "حمام",
+	"Kitchen": "مطبخ",
+	"Exterior": "الواجهة",
+	"Floor plan": "مخطط الطابق",
+	"Other": "أخرى",
+}
+TITLES_AND_DESCRIPTIONS = ("titles and descriptions", "العناوين والأوصاف")
+MISSING_LABELS = {
+	"English description": TITLES_AND_DESCRIPTIONS,
+	"Arabic description": TITLES_AND_DESCRIPTIONS,
+	"English property title": TITLES_AND_DESCRIPTIONS,
+	"Arabic property title": TITLES_AND_DESCRIPTIONS,
+	"Valid asking price": ("price", "السعر"),
+	"Area and bathroom specifications": ("area and bathrooms", "المساحة والحمامات"),
+	"Valid rental payment terms": ("payment terms", "شروط الدفع"),
+	"City and district": ("city and district", "المدينة والمنطقة"),
+	"Location coordinates": ("location pin", "موقع العقار"),
+	"At least three categorized media assets": ("3 room photos", "3 صور للغرف"),
+	"Permit number": ("permit number", "رقم التصريح"),
+}
 ROW_TITLE_LIMIT = 24
 MAX_ROWS = 10
 ARABIC = re.compile(r"[؀-ۿ]")
 LATIN = re.compile(r"[A-Za-z]")
-NOT_LANGUAGE = re.compile(r"\S+@\S+|https?://\S+")
+NOT_LANGUAGE = re.compile(r"\S+@\S+|https?://\S+|[\u0660-\u0669\u06f0-\u06f9]")
 
 
 def t(session, key: str, **kw) -> str:
@@ -188,7 +245,7 @@ def t(session, key: str, **kw) -> str:
 
 
 def detect_language(text: str, default: str | None = "en") -> str | None:
-	"""Arabic when Arabic letters outnumber Latin ones; `default` when emails and links leave no letters."""
+	"""Arabic when Arabic letters outnumber Latin ones; `default` when emails, links and digits leave no letters."""
 	text = NOT_LANGUAGE.sub("", text or "")
 	arabic, latin = len(ARABIC.findall(text)), len(LATIN.findall(text))
 	if not arabic and not latin:

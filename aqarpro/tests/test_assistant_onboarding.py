@@ -190,6 +190,22 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		self.say("١٢٣ ٤٥٦")
 		self.assertEqual((self._session().state, self._session().organization), ("active", org))
 
+	def test_code_in_arabic_digits_keeps_the_chat_language(self):
+		self._signup_until_code(unique("Gulf Homes"), f"{unique('digits')}@example.com")
+		self.say("١٢٣ ٤٥٦")
+		self.assertEqual(frappe.db.get_value("Aqar WhatsApp Session", self.profile, "language"), "en")
+
+	def test_code_prompt_without_a_live_code_asks_to_resend(self):
+		self._signup_until_code(unique("Gulf Homes"), f"{unique('stale')}@example.com")
+		older_button = {"reply_id": "000000:resend"}
+		self.assertIn("I sent", self.say("Resend code", **older_button)[-1].message)
+		frappe.db.set_value(
+			"Aqar WhatsApp Session", self.profile, "code_expires", add_days(now_datetime(), -1)
+		)
+		out = self.say("Resend code", **older_button)
+		self.assertNotIn("I sent", out[-1].message)
+		self.assertIn("Resend code", out[-1].message)
+
 	def test_code_email_rate_limit(self):
 		self.say("Hi")
 		session = inbound.get_session(self.profile)
@@ -227,13 +243,17 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		out = self.say("123456")
 		self.assertEqual(out[-1].options, ["retry_email", "create"])
 
-	def test_platform_admin_is_never_linked(self):
+	def test_platform_admin_email_asks_for_another_email(self):
 		admin = make_user()
 		frappe.get_doc("User", admin).add_roles("System Manager")
-		self._reach_code_step(admin)
-		self.say("123456")
+		name = unique("Lumina")
+		self._signup_until_code(name, admin)
+		out = self.say("123456")
 		session = self._session()
-		self.assertEqual((session.state, session.user), ("new", None))
+		self.assertEqual((session.state, session.user), ("email", None))
+		self.assertIn("admin account", out[-1].message)
+		data = reply.get_state(inbound.get_session(self.profile))
+		self.assertEqual((data.agency_name, data.verified_email), (name, None))
 
 	def test_buyer_gets_public_site_link(self):
 		frappe.db.set_single_value("Aqar Platform Settings", "public_site_url", "https://app.maxpro.qa")

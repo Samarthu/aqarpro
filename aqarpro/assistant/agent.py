@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from time import monotonic
 
 import frappe
-from frappe.utils import cint, get_fullname, today
+from frappe.utils import cint, flt, get_fullname, today
 
 from aqarpro.ai import gateway
 from aqarpro.api import ai as ai_api
@@ -26,6 +27,8 @@ HISTORY_LIMIT = 20
 TURNS_PER_HOUR = 30
 LOGIN_LINK = re.compile(r"\S*whatsapp_login\?key=\S*")
 WEB_ONLY = {"Human factual and bilingual review", "Verified permit and advertiser approval"}
+CARD_TOOLS = {"save_property", "attach_photos", "set_photo_room", "open_draft", "review_link"}
+MAX_CARDS = 3
 DTO_DEFAULTS = {
 	"purpose": "purpose",
 	"propertyType": "property_type",
@@ -201,6 +204,7 @@ STYLE
 - Reply in the context's language: English, or plain, friendly Modern Standard Arabic.
 - This is WhatsApp: keep replies short (normally under 600 characters), one question at a time, no tables or headings. Use *bold* sparingly and at most one emoji.
 - Write prices as "QAR 12,000 / month" or "12,000 ر.ق / شهر", and areas in m².
+- Whenever a draft changes, MaxPro sends the member a summary card of it (facts, photos, what is still missing) just before your reply. So never restate saved facts or the missing list: confirm in a few words, then ask your one question. Good: "Saved ✅ Is QAR 25,000 per month or per year?" Bad: "Got it: 4-bed villa in Fox Hills, 450 m², QAR 25,000 for rent. Per month or per year?"
 
 FACTS
 - Use only facts the member gave or your tools returned. Never guess or invent prices, amenities, views, distances, permits or legal status. Ask when something is ambiguous: "Is 15,000 QAR per month or per year?", "3 bedrooms plus a maid's room?"
@@ -221,7 +225,7 @@ ASKING
 - When the main facts are in, offer to write the titles and descriptions (write_listing_copy, 1 AI credit). Show the proposal briefly and save it only after the member accepts.
 
 FINISHING
-- When the member is done ("done", "publish it"), summarise: type, purpose, price, district, beds and baths, area, photos, and what is still missing. Then call review_link. MaxPro adds the link under your reply, so never write a link yourself.
+- When the member is done ("done", "publish it"), call review_link and say in one line what is still needed. MaxPro shows the summary card and adds the link under your reply, so never list the facts or write a link yourself.
 - Never say a property is live, published, approved or sent to a portal.
 
 SAFETY
@@ -250,7 +254,7 @@ def turn(session, batch: list[frappe._dict]) -> None:
 		if notices:
 			reply.send_text(session, "\n\n".join(notices))
 		return
-	state = {"trigger": batch[-1].name, "creates": 0, "link": None, "ask": None}
+	state = {"trigger": batch[-1].name, "creates": 0, "link": None, "ask": None, "cards": []}
 	messages = [{"role": "system", "content": _system_prompt(session, role)}, *_history(session, batch)]
 	try:
 		text = _run(session, provider, messages, state, media.new_photo_parts(session, batch))
@@ -260,9 +264,11 @@ def turn(session, batch: list[frappe._dict]) -> None:
 			reference_doctype="Aqar WhatsApp Session",
 			reference_name=session.name,
 		)
+		_send_cards(session, state)
 		unavailable = reply.t(session, "assistant_unavailable", url=onboarding._site_url())
 		reply.send_text(session, "\n\n".join([unavailable, *notices]))
 		return
+	_send_cards(session, state)
 	text = "\n\n".join([text, *notices])
 	if state["link"]:
 		text = f"{text}\n\n{reply.t(session, 'review_link', link=state['link'])}"
@@ -343,7 +349,7 @@ def run_tool(session, name: str, raw_args: str, state: dict) -> dict:
 	if not runner or not isinstance(args, dict):
 		return {"ok": False, "error": f"Unknown tool {name}, or its arguments are not a JSON object."}
 	try:
-		return {"ok": True, **runner(session, state, args)}
+		result = runner(session, state, args)
 	except Exception as exc:
 		if not frappe.flags.in_test:
 			frappe.db.rollback()
@@ -355,6 +361,9 @@ def run_tool(session, name: str, raw_args: str, state: dict) -> dict:
 			reference_name=session.name,
 		)
 		return {"ok": False, "error": "internal error"}
+	if name in CARD_TOOLS and session.open_property not in state["cards"]:
+		state["cards"].append(session.open_property)
+	return {"ok": True, **result}
 
 
 def _save_property(session, state: dict, args: dict) -> dict:
@@ -518,6 +527,68 @@ def chat_missing(doc) -> list[str]:
 	return missing
 
 
+def summary_card(session, doc) -> str:
+	"""The draft as MaxPro saved it, sent before the reply whenever a turn touched it; built from the record, never by the model."""
+	purpose = {"Rent": "card_rent", "Sale": "card_sale"}.get(doc.purpose)
+	title = " ".join(
+		filter(None, [doc.property_type or _t(session, "card_property"), purpose and _t(session, purpose)])
+	)
+	lines = [" · ".join(filter(None, [f"🏠 *{title}*", ", ".join(filter(None, [doc.district, doc.city]))]))]
+	if flt(doc.price) > 0:
+		period = (
+			{"Monthly": "card_month", "Yearly": "card_year"}.get(doc.rental_period)
+			if doc.purpose == "Rent"
+			else None
+		)
+		lines.append(
+			_t(session, "card_price", price=f"{flt(doc.price):,.0f}")
+			+ (_t(session, period) if period else "")
+		)
+	specs = [
+		cint(doc.bedrooms) > 0 and _t(session, "card_beds", n=cint(doc.bedrooms)),
+		cint(doc.bathrooms) > 0 and _t(session, "card_baths", n=cint(doc.bathrooms)),
+		flt(doc.area_sqm) > 0 and _t(session, "card_area", n=f"{flt(doc.area_sqm):,.0f}"),
+		doc.furnishing,
+	]
+	lines.append(" · ".join(filter(None, specs)))
+	if doc.moj_permit_number:
+		lines.append(_t(session, "card_permit", permit=doc.moj_permit_number))
+	media = sorted(doc.media or [], key=lambda row: cint(row.sort_order))
+	rooms = Counter(row.room or "Other" for row in media if row.kind == "image")
+	named = [
+		_t(session, "card_room_count", room=_room(session, room), n=n) if n > 1 else _room(session, room)
+		for room, n in rooms.items()
+	]
+	photos = [
+		rooms and _t(session, "card_photos", count=rooms.total(), rooms=", ".join(named)),
+		any(row.kind == "floor-plan" for row in media) and _t(session, "card_floor_plan"),
+	]
+	lines.append(" · ".join(filter(None, photos)))
+	missing = list(dict.fromkeys(_missing_label(session, item) for item in chat_missing(doc)))
+	lines.append(
+		_t(session, "card_missing", items=", ".join(missing)) if missing else _t(session, "card_complete")
+	)
+	return "\n".join(filter(None, lines))
+
+
+def _send_cards(session, state: dict) -> None:
+	for name in state["cards"][:MAX_CARDS]:
+		reply.send_text(session, summary_card(session, frappe.get_doc("Aqar Property", name)))
+
+
+def _t(session, key: str, **kw) -> str:
+	return reply.t(session, key, **kw)
+
+
+def _room(session, room: str) -> str:
+	return reply.ROOM_NAMES_AR.get(room, room) if session.language == "ar" else room
+
+
+def _missing_label(session, item: str) -> str:
+	english, arabic = reply.MISSING_LABELS.get(item, (item, item))
+	return arabic if session.language == "ar" else english
+
+
 def _saved_facts(doc) -> dict:
 	"""property_dto's facts without the values it fills in for empty fields; long texts are cut to 300 characters."""
 	facts = property_api.facts_snapshot(doc)
@@ -558,6 +629,15 @@ def _create(session, state: dict, facts: dict) -> str:
 	result = property_api.create(
 		organization=session.organization, client_id=f"wa-{state['trigger']}-{state['creates']}", facts=facts
 	)
+	# Frappe fills an empty Select with its first option, so a new draft would claim "Rent" and "Monthly" that
+	# the member never said. Keep them empty until said, as _saved_facts and the summary card expect.
+	unsaid = {
+		field: None
+		for key, field in (("purpose", "purpose"), ("rentalFrequency", "rental_period"))
+		if key not in facts
+	}
+	if unsaid:
+		frappe.db.set_value("Aqar Property", result["id"], unsaid, update_modified=False)
 	session.db_set("open_property", result["id"], update_modified=False)
 	return result["id"]
 

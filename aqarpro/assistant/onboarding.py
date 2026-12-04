@@ -371,7 +371,8 @@ def _ask(session, note: str | None = None) -> None:
 		_prompt(session, note, t(session, "ask_email", terms=_terms_url(session)))
 	elif session.state == "code":
 		email = _mask(data.email) if data.mode == "reverify" else data.email
-		_prompt(session, note, t(session, "ask_code", email=email), ("resend", "change"))
+		key = "ask_code" if _live_code(session) else "ask_resend"
+		_prompt(session, note, t(session, key, email=email), ("resend", "change"))
 	elif session.state == "decide" and data.decide == "invite":
 		invite = frappe.db.get_value("Aqar Membership", data.invite, ["organization", "role"], as_dict=True)
 		text = t(session, "invite_offer", org=_org_title(invite.organization), role=invite.role)
@@ -451,9 +452,8 @@ def check_code(session, typed: str) -> bool:
 	if _locked(session) or not session.code_hash:
 		return False
 	code = _digits(typed)
-	fresh = session.code_expires and get_datetime(session.code_expires) > now_datetime()
 	expected = _code_hash(session.name, get_state(session).email, code)
-	if fresh and hmac.compare_digest(expected, session.code_hash):
+	if _live_code(session) and hmac.compare_digest(expected, session.code_hash):
 		session.db_set({**NO_CODE, "code_attempts": 0}, update_modified=False)
 		return True
 	attempts = (session.code_attempts or 0) + 1
@@ -479,6 +479,9 @@ def _digits(text: str) -> str:
 
 
 def _new_code() -> str:
+	# TEMP: remove before pushing. Fixed code for local WhatsApp tests (developer mode + site config only).
+	if frappe.conf.developer_mode and frappe.conf.get("assistant_test_code"):
+		return str(frappe.conf.assistant_test_code)
 	return f"{secrets.randbelow(10**6):06d}"
 
 
@@ -490,6 +493,12 @@ def _locked(session) -> bool:
 	return bool(session.locked_until and get_datetime(session.locked_until) > now_datetime())
 
 
+def _live_code(session) -> bool:
+	return bool(
+		session.code_hash and session.code_expires and get_datetime(session.code_expires) > now_datetime()
+	)
+
+
 # ------------------------------------------------------------- resolution
 
 
@@ -497,8 +506,12 @@ def _resolve(session) -> None:
 	data = update_state(session, verified_email=get_state(session).email)
 	email = data.verified_email
 	user = frappe.db.get_value("User", {"email": email}, ["name", "enabled"], as_dict=True)
-	if user and (not user.enabled or is_platform_admin(user.name)):
+	if user and not user.enabled:
 		_reset(session, t(session, "account_unavailable"))
+		return
+	if user and is_platform_admin(user.name):
+		_move(session, "email", verified_email=None)
+		_ask(session, t(session, "admin_email"))
 		return
 	if data.mode == "reverify" and user and user.name == session.user:
 		_reverified(session, data.carry)

@@ -211,7 +211,8 @@ def log_call(
 
 SYSTEM_COPY = (
 	"You write bilingual (English and Modern Standard Arabic) Qatar real-estate listing copy. "
-	"Use ONLY the facts provided. Do not invent amenities, views, distances, yields, legal status or prices. "
+	"Use ONLY the facts provided. Do not invent amenities, views, distances, yields, availability or move-in dates, "
+	"legal status or prices. "
 	"Return a JSON object with keys titleEn, titleAr, descriptionEn, descriptionAr. "
 	"Titles at most 80 characters; descriptions at most 900 characters each."
 )

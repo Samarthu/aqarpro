@@ -87,6 +87,15 @@ class AgentTestCase(IntegrationTestCase):
 			limit=1,
 		)[0]
 
+	def _turn_replies(self) -> list[str]:
+		created = frappe.db.get_value("WA Message", self.trigger, "creation")
+		return frappe.get_all(
+			"WA Message",
+			filters={"to": self.session.wa_profile, "direction": "Outgoing", "creation": (">", created)},
+			pluck="message",
+			order_by="creation asc",
+		)
+
 	def _tool_results(self) -> list[dict]:
 		return [json.loads(m["content"]) for m in self.chat.call_args.args[1] if m["role"] == "tool"]
 
@@ -325,6 +334,85 @@ class TestAssistantAgent(AgentTestCase):
 		sent = json.dumps(self.chat.call_args.args[1])
 		self.assertNotIn("whatsapp_login", sent)
 		self.assertIn("[sign-in link]", sent)
+
+	def test_changed_draft_gets_a_summary_card_before_the_reply(self):
+		villa = {
+			**RENT,
+			"propertyType": "Villa",
+			"priceQar": 25000,
+			"city": "Lusail",
+			"district": "Fox Hills",
+			"beds": 4,
+			"baths": 5,
+			"areaSqm": 450,
+			"furnishing": "Furnished",
+		}
+		self.turn("villa", _calls(("save_property", {"facts": villa})), _final("Saved ✅ Permit number?"))
+		card, answer = self._turn_replies()
+		self.assertEqual(answer, "Saved ✅ Permit number?")
+		for part in (
+			"*Villa for rent* · Fox Hills, Lusail",
+			"QAR 25,000 / month",
+			"4 bed · 5 bath · 450 m² · Furnished",
+			"Still missing:",
+			"permit number",
+		):
+			self.assertIn(part, card)
+
+	def test_new_draft_claims_no_purpose_or_rent_period_it_was_not_given(self):
+		self.turn(
+			"villa 25k",
+			_calls(("save_property", {"facts": {"propertyType": "Villa", "priceQar": 25000}})),
+			_final("Saved ✅ Rent or sale?"),
+		)
+		name = frappe.db.get_value("Aqar WhatsApp Session", self.session.name, "open_property")
+		self.assertEqual(
+			frappe.db.get_value("Aqar Property", name, ["purpose", "rental_period"]), (None, None)
+		)
+		self.assertNotIn("purpose", self._tool_results()[0]["draft"]["facts"])
+		card = self._turn_replies()[0]
+		self.assertIn("🏠 *Villa*", card)
+		self.assertIn("QAR 25,000\n", card)
+
+	def test_turn_without_changes_sends_no_card(self):
+		self.turn("hello", _final("Hi! Send me a property."))
+		self.assertEqual(self._turn_replies(), ["Hi! Send me a property."])
+
+	def test_each_new_draft_gets_its_own_card(self):
+		villa = {**RENT, "propertyType": "Villa"}
+		self.turn(
+			"two listings",
+			_calls(
+				("save_property", {"facts": RENT, "new_property": True}),
+				("save_property", {"facts": villa, "new_property": True}),
+			),
+			_final("Saved both."),
+		)
+		first, second, answer = self._turn_replies()
+		self.assertIn("*Apartment for rent*", first)
+		self.assertIn("*Villa for rent*", second)
+		self.assertEqual(answer, "Saved both.")
+
+	def test_summary_card_follows_the_chat_language(self):
+		self.session.db_set("language", "ar")
+		self.turn("شقة", _calls(("save_property", {"facts": RENT})), _final("تم الحفظ"))
+		card = self._turn_replies()[0]
+		self.assertIn("للإيجار", card)
+		self.assertIn("11,500 ر.ق / شهر", card)
+
+	def test_done_sends_the_card_and_the_link(self):
+		self.turn("flat", _calls(("save_property", {"facts": RENT})), _final("Saved."))
+		self.turn("done", _calls(("review_link", {})), _final("Still needs photos."))
+		card, answer = self._turn_replies()
+		self.assertIn("*Apartment for rent*", card)
+		self.assertIn("whatsapp_login?key=", answer)
+
+	def test_summary_card_counts_rooms_and_floor_plan(self):
+		doc = frappe.get_doc("Aqar Property", ready_property(self.org))
+		doc.append("media", {"room": "Bedroom", "kind": "image", "image": "/files/d.jpg", "sort_order": 4})
+		card = agent.summary_card(self.session, doc)
+		self.assertIn("Photos: 4 — Living room, Bedroom ×2, Kitchen · Floor plan ✓", card)  # noqa: RUF001
+		self.assertIn("Nothing missing — review it in MaxPro.", card)
 
 	def test_chat_missing_drops_web_only_items(self):
 		missing = agent.chat_missing(frappe.get_doc("Aqar Property", self._draft(self.org, self.owner, RENT)))
