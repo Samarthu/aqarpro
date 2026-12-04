@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import Counter
@@ -15,7 +16,7 @@ from aqarpro.api import ai as ai_api
 from aqarpro.api import property as property_api
 from aqarpro.api.publishing import canonical_missing
 from aqarpro.api.session import make_login_link
-from aqarpro.assistant import inbound, media, onboarding, reply
+from aqarpro.assistant import inbound, media, onboarding, places, reply
 from aqarpro.utils import errors
 from aqarpro.utils.command import safe_commit
 from aqarpro.utils.quotas import check_assistant_allowance, count_assistant_turn
@@ -26,8 +27,18 @@ DEADLINE_SECONDS = 90
 HISTORY_LIMIT = 20
 TURNS_PER_HOUR = 30
 LOGIN_LINK = re.compile(r"\S*whatsapp_login\?key=\S*")
+AUTOMATIC = "[Automatic AqarPro message]"
+AUTOMATIC_TAG = re.compile(r"\[\s*automatic\s+aqarpro\s+message\s*\]", re.IGNORECASE)
 WEB_ONLY = {"Human factual and bilingual review", "Verified permit and advertiser approval"}
-CARD_TOOLS = {"save_property", "attach_photos", "set_photo_room", "open_draft", "review_link"}
+CARD_TOOLS = {"save_property", "attach_photos", "set_photo_room", "open_draft", "save_listing_copy"}
+LINK_PAGES = ("leads", "team", "billing")
+COPY_FIELDS = {
+	"titleEn": "title_en",
+	"titleAr": "title_ar",
+	"descriptionEn": "description_en",
+	"descriptionAr": "description_ar",
+}
+COPY_KEYS = tuple(COPY_FIELDS)
 MAX_CARDS = 3
 DTO_DEFAULTS = {
 	"purpose": "purpose",
@@ -157,7 +168,8 @@ TOOLS = [
 		"function": {
 			"name": "write_listing_copy",
 			"description": "Draft English and Arabic titles and descriptions from the open draft's saved facts. "
-			"Uses 1 AI credit. Returns a proposal that is not saved.",
+			"Uses 1 AI credit. AqarPro sends the member the whole proposal just before your reply; "
+			"only save_listing_copy saves it.",
 			"parameters": {
 				"type": "object",
 				"properties": {
@@ -169,16 +181,29 @@ TOOLS = [
 	{
 		"type": "function",
 		"function": {
-			"name": "review_link",
-			"description": "Add a one-tap AqarPro sign-in link to the open property under your reply.",
+			"name": "save_listing_copy",
+			"description": "Save the last write_listing_copy proposal, unchanged, once the member accepts it.",
 			"parameters": NO_ARGS,
 		},
 	},
 	{
 		"type": "function",
 		"function": {
+			"name": "review_link",
+			"description": "Add a one-tap AqarPro sign-in link under your reply: to the open property (or the "
+			"inventory when none is open), or to the agency's leads, team or billing.",
+			"parameters": {
+				"type": "object",
+				"properties": {"page": {"type": "string", "enum": ["property", *LINK_PAGES]}},
+			},
+		},
+	},
+	{
+		"type": "function",
+		"function": {
 			"name": "ask_choice",
-			"description": "Send your question with 2 or 3 answer buttons. This ends your turn: the question is your reply.",
+			"description": "Send your question with 2 or 3 answer buttons. This ends your turn. Text you write beside this "
+			"call is sent just before the question, so don't repeat the question in it.",
 			"parameters": {
 				"type": "object",
 				"properties": {
@@ -204,12 +229,19 @@ STYLE
 - Reply in the context's language: English, or plain, friendly Modern Standard Arabic.
 - This is WhatsApp: keep replies short (normally under 600 characters), one question at a time, no tables or headings. Use *bold* sparingly and at most one emoji.
 - Write prices as "QAR 12,000 / month" or "12,000 ر.ق / شهر", and areas in m².
-- Whenever a draft changes, AqarPro sends the member a summary card of it (facts, photos, what is still missing) just before your reply. So never restate saved facts or the missing list: confirm in a few words, then ask your one question. Good: "Saved ✅ Is QAR 25,000 per month or per year?" Bad: "Got it: 4-bed villa in Fox Hills, 450 m², QAR 25,000 for rent. Per month or per year?"
+- Whenever a draft changes, AqarPro sends the member a summary card of it (facts, photos, what is still missing) just before your reply. So never restate saved facts or the missing list unless the member asks for them: confirm in a few words, then ask your one question. Good: "Saved ✅ Is QAR 25,000 per month or per year?" (in Arabic: "تم الحفظ ✅ هل 25,000 ر.ق شهريًا أم سنويًا؟") Bad: "Got it: 4-bed villa in Fox Hills, 450 m², QAR 25,000 for rent. Per month or per year?"
+
+THE CHAT
+- Messages that start with [Automatic AqarPro message] were sent by AqarPro itself, not by you: sign-up and sign-in steps, verification, summary cards, notices and limits. Never contradict, correct, retract or apologise for them, and never write that tag yourself.
+- A notice is about the moment it was sent. You only run while the member still has assistant messages this month, so never say that limit is reached.
+- Codes and emails the member typed for AqarPro's sign-up, sign-in or verification were handled by AqarPro: don't comment on them.
+- Answer what the member asks first (their drafts, what is still missing, a question), even when a card already shows it, then ask yours.
 
 FACTS
 - Use only facts the member gave or your tools returned. Never guess or invent prices, amenities, views, distances, permits or legal status. Ask when something is ambiguous: "Is 15,000 QAR per month or per year?", "3 bedrooms plus a maid's room?"
 - Save facts with save_property as soon as you have any; don't wait for everything. Convert square feet to m² (divide by 10.764) and say so. A studio has 0 beds. latitude and longitude come only from a shared location or numbers the member typed. Save the permit exactly as typed. Amenities: only ones the member mentioned.
-- titleEn, titleAr, descriptionEn and descriptionAr: only text the member wrote, or a write_listing_copy proposal the member accepted.
+- AqarPro knows the city of well-known Qatar districts (The Pearl, West Bay, Al Sadd → Doha; Fox Hills, Lusail Marina → Lusail) and fills it itself: leave city out unless the member named one, and never ask to confirm it.
+- titleEn, titleAr, descriptionEn and descriptionAr: only text the member wrote (save_property), or a proposal the member accepted (save_listing_copy).
 - When the member clearly starts a different property, call save_property with new_property true. To go back to an earlier draft, use list_drafts and open_draft.
 
 PHOTOS AND MEDIA
@@ -222,11 +254,15 @@ ASKING
 - Ask for what is missing, most important first, one or two items per message: purpose; property type; price (per month or per year for rent); district and city; beds, baths and area; furnishing; permit number; location pin; at least 3 photos (living room, bedroom, bathroom, kitchen, exterior) and a floor plan if they have one.
 - When a question has 2 or 3 fixed answers, ask it with ask_choice.
 - Portals need all of this, plus English and Arabic titles and descriptions, before the property can be published. Say this once, not in every message.
-- When the main facts are in, offer to write the titles and descriptions (write_listing_copy, 1 AI credit). Show the proposal briefly and save it only after the member accepts.
+- When the main facts are in, offer to write the titles and descriptions (write_listing_copy, 1 AI credit). AqarPro sends the member the whole proposal, in both languages, just before your reply: don't repeat it, ask with ask_choice whether to save it. When the member accepts (a tap or a typed yes), call save_listing_copy. For changes, save the member's own wording with save_property, or write it again with another tone.
 
 FINISHING
 - When the member is done ("done", "publish it"), call review_link and say in one line what is still needed. AqarPro shows the summary card and adds the link under your reply, so never list the facts or write a link yourself.
 - Never say a property is live, published, approved or sent to a portal.
+
+ONLY IN AQARPRO
+- These are done in AqarPro, not here: deleting or reordering photos and choosing the cover photo, deleting a draft, approving or publishing, marking a property rented or sold, changing a property that is no longer a draft, leads, team and billing.
+- When the member asks for one of them, never skip it or just carry on: first say in one short line that it's done in AqarPro, call review_link (page leads, team or billing when it's about those), then carry on.
 
 SAFETY
 - Never ask for or save QID or passport numbers, bank or card details, passwords or codes. If someone sends them, tell them not to share these here.
@@ -254,7 +290,14 @@ def turn(session, batch: list[frappe._dict]) -> None:
 		if notices:
 			reply.send_text(session, "\n\n".join(notices))
 		return
-	state = {"trigger": batch[-1].name, "creates": 0, "link": None, "ask": None, "cards": []}
+	state = {
+		"trigger": batch[-1].name,
+		"creates": 0,
+		"link": None,
+		"ask": None,
+		"cards": [],
+		"proposal": None,
+	}
 	messages = [{"role": "system", "content": _system_prompt(session, role)}, *_history(session, batch)]
 	try:
 		text = _run(session, provider, messages, state, media.new_photo_parts(session, batch))
@@ -264,20 +307,20 @@ def turn(session, batch: list[frappe._dict]) -> None:
 			reference_doctype="Aqar WhatsApp Session",
 			reference_name=session.name,
 		)
-		_send_cards(session, state)
+		_send_updates(session, state)
 		unavailable = reply.t(session, "assistant_unavailable", url=onboarding._site_url())
 		reply.send_text(session, "\n\n".join([unavailable, *notices]))
 		return
-	_send_cards(session, state)
+	_send_updates(session, state)
 	text = "\n\n".join([text, *notices])
 	if state["link"]:
 		text = f"{text}\n\n{reply.t(session, 'review_link', link=state['link'])}"
 	if state["ask"]:
 		reply.send_buttons(
-			session, text, [(f"choice{i}", option) for i, option in enumerate(state["ask"][1], 1)]
+			session, text, [(f"choice{i}", option) for i, option in enumerate(state["ask"][1], 1)], ai=True
 		)
 	else:
-		reply.send_text(session, text)
+		reply.send_text(session, text, ai=True)
 	count_assistant_turn(session.organization)
 	safe_commit()
 
@@ -316,7 +359,7 @@ def _run(session, provider: gateway.Provider, messages: list[dict], state: dict,
 		gateway.log_call(session.organization, session.user, KIND, provider, usage, "succeeded")
 		calls = message.get("tool_calls")
 		if not calls:
-			return (message.get("content") or "").strip() or reply.t(session, "error")
+			return _untagged(message.get("content") or "") or reply.t(session, "error")
 		messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
 		for call in calls:
 			function = call.get("function") or {}
@@ -334,8 +377,18 @@ def _run(session, provider: gateway.Provider, messages: list[dict], state: dict,
 				}
 			)
 		if state["ask"]:
-			return state["ask"][0]
+			return _before_question(_untagged(message.get("content") or ""), state["ask"][0])
 	return reply.t(session, "agent_stopped")
+
+
+def _before_question(text: str, question: str) -> str:
+	"""ask_choice ends the turn, but the model often writes its answer beside the call (the drafts asked for, why
+	something is done in AqarPro): that text goes first. A question the text ends with is the one the buttons answer,
+	often reworded, so it gives way to ask_choice's question rather than being asked twice."""
+	if " ".join(question.split()).casefold() in " ".join(text.split()).casefold():
+		return text
+	text = re.sub(r"[^.!?؟\n]*[?؟]\s*$", "", text).rstrip()
+	return "\n\n".join(filter(None, [text, question]))
 
 
 def run_tool(session, name: str, raw_args: str, state: dict) -> dict:
@@ -367,7 +420,7 @@ def run_tool(session, name: str, raw_args: str, state: dict) -> dict:
 
 
 def _save_property(session, state: dict, args: dict) -> dict:
-	facts = _checked_facts(args.get("facts"))
+	facts = places.normalise(_checked_facts(args.get("facts")))
 	doc = None if args.get("new_property") else _writable_draft(session, state)
 	if doc:
 		property_api.revise(
@@ -470,29 +523,79 @@ def _write_listing_copy(session, state: dict, args: dict) -> dict:
 	result = ai_api.generate_listing_copy(
 		property_name=doc.name, expected_revision=doc.revision, tone=str(args.get("tone") or "professional")
 	)
-	return {"proposal": result["proposal"], "saved": False}
+	proposal = {key: str(result["proposal"].get(key) or "") for key in COPY_KEYS}
+	reply.update_state(
+		session,
+		proposal={**proposal, "property": doc.name, "basis": _copy_basis(doc), "texts": _texts(doc)},
+	)
+	state["proposal"] = proposal
+	return {
+		"proposal": proposal,
+		"saved": False,
+		"note": "AqarPro sends the member this proposal before your reply.",
+	}
+
+
+def _save_listing_copy(session, state: dict, args: dict) -> dict:
+	doc = _writable_draft(session, state)
+	proposal = reply.get_state(session).proposal
+	if not doc or not proposal or proposal.get("property") != doc.name:
+		errors.validation("There is no proposal for the open draft. Call write_listing_copy first.")
+	if proposal.get("basis") != _copy_basis(doc):
+		errors.validation(
+			"The draft's facts changed after this proposal, so it may be wrong. "
+			"Offer to write it again with write_listing_copy (1 AI credit)."
+		)
+	before, now = proposal.get("texts") or {}, _texts(doc)
+	kept = [key for key in COPY_KEYS if now[key] != before.get(key, "")]
+	if changes := {key: proposal[key] for key in COPY_KEYS if key not in kept}:
+		property_api.revise(
+			name=doc.name,
+			expected_revision=doc.revision,
+			changes={"facts": changes},
+			action="WhatsApp assistant",
+		)
+	reply.update_state(session, proposal=None)
+	if state["proposal"]:
+		state["proposal"]["saved"] = True
+	result = {"draft": describe(frappe.get_doc("Aqar Property", doc.name))}
+	if kept:
+		result["kept"] = (
+			f"Kept the member's own {', '.join(kept)}: changed after the proposal, so not replaced."
+		)
+	return result
 
 
 def _review_link_tool(session, state: dict, args: dict) -> dict:
-	doc = _open_property(session)
-	if not doc:
-		errors.validation("No property is open.")
-	state["link"] = _review_link(session, doc.name)
-	return {"note": "AqarPro adds the link under your reply."}
+	page = args.get("page") or "property"
+	if page == "property":
+		doc = _open_property(session)
+		target = f"inventory/{doc.name}" if doc else "inventory"
+		if doc and doc.name not in state["cards"]:
+			state["cards"].append(doc.name)
+	elif page in LINK_PAGES:
+		target = page
+	else:
+		errors.validation(f"page must be property or one of {', '.join(LINK_PAGES)}.")
+	state["link"] = _review_link(session, target)
+	return {
+		"note": "AqarPro adds the link under your reply. Say in one line what it is for, e.g. "
+		'"Choosing the cover photo is done in AqarPro."'
+	}
 
 
 def _ask_choice(session, state: dict, args: dict) -> dict:
 	question, options = args.get("question"), args.get("options")
+	question = _untagged(question) if isinstance(question, str) else ""
 	valid = (
-		isinstance(question, str)
-		and question.strip()
+		question
 		and isinstance(options, list)
 		and 2 <= len(options) <= 3
 		and all(isinstance(option, str) and option.strip() for option in options)
 	)
 	if not valid:
 		errors.validation("Give a question and 2 or 3 short answers.")
-	state["ask"] = (question.strip(), [option.strip() for option in options])
+	state["ask"] = (question, [option.strip() for option in options])
 	return {}
 
 
@@ -503,6 +606,7 @@ RUNNERS = {
 	"list_drafts": _list_drafts,
 	"open_draft": _open_draft,
 	"write_listing_copy": _write_listing_copy,
+	"save_listing_copy": _save_listing_copy,
 	"review_link": _review_link_tool,
 	"ask_choice": _ask_choice,
 }
@@ -529,11 +633,12 @@ def chat_missing(doc) -> list[str]:
 
 def summary_card(session, doc) -> str:
 	"""The draft as AqarPro saved it, sent before the reply whenever a turn touched it; built from the record, never by the model."""
+	comma = "، " if session.language == "ar" else ", "
 	purpose = {"Rent": "card_rent", "Sale": "card_sale"}.get(doc.purpose)
-	title = " ".join(
-		filter(None, [doc.property_type or _t(session, "card_property"), purpose and _t(session, purpose)])
-	)
-	lines = [" · ".join(filter(None, [f"🏠 *{title}*", ", ".join(filter(None, [doc.district, doc.city]))]))]
+	kind = _ar(session, doc.property_type, reply.PROPERTY_TYPES_AR)
+	title = " ".join(filter(None, [kind or _t(session, "card_property"), purpose and _t(session, purpose)]))
+	place = [places.arabic(name) if session.language == "ar" else name for name in (doc.district, doc.city)]
+	lines = [" · ".join(filter(None, [f"🏠 *{title}*", comma.join(filter(None, place))]))]
 	if flt(doc.price) > 0:
 		period = (
 			{"Monthly": "card_month", "Yearly": "card_year"}.get(doc.rental_period)
@@ -548,7 +653,7 @@ def summary_card(session, doc) -> str:
 		cint(doc.bedrooms) > 0 and _t(session, "card_beds", n=cint(doc.bedrooms)),
 		cint(doc.bathrooms) > 0 and _t(session, "card_baths", n=cint(doc.bathrooms)),
 		flt(doc.area_sqm) > 0 and _t(session, "card_area", n=f"{flt(doc.area_sqm):,.0f}"),
-		doc.furnishing,
+		_ar(session, doc.furnishing, reply.FURNISHING_AR),
 	]
 	lines.append(" · ".join(filter(None, specs)))
 	if doc.moj_permit_number:
@@ -556,32 +661,67 @@ def summary_card(session, doc) -> str:
 	media = sorted(doc.media or [], key=lambda row: cint(row.sort_order))
 	rooms = Counter(row.room or "Other" for row in media if row.kind == "image")
 	named = [
-		_t(session, "card_room_count", room=_room(session, room), n=n) if n > 1 else _room(session, room)
+		_t(session, "card_room_count", room=_ar(session, room, reply.ROOM_NAMES_AR), n=n)
+		if n > 1
+		else _ar(session, room, reply.ROOM_NAMES_AR)
 		for room, n in rooms.items()
 	]
 	photos = [
-		rooms and _t(session, "card_photos", count=rooms.total(), rooms=", ".join(named)),
+		rooms and _t(session, "card_photos", count=rooms.total(), rooms=comma.join(named)),
 		any(row.kind == "floor-plan" for row in media) and _t(session, "card_floor_plan"),
 	]
 	lines.append(" · ".join(filter(None, photos)))
 	missing = list(dict.fromkeys(_missing_label(session, item) for item in chat_missing(doc)))
 	lines.append(
-		_t(session, "card_missing", items=", ".join(missing)) if missing else _t(session, "card_complete")
+		_t(session, "card_missing", items=comma.join(missing)) if missing else _t(session, "card_complete")
 	)
 	return "\n".join(filter(None, lines))
 
 
-def _send_cards(session, state: dict) -> None:
+def _send_updates(session, state: dict) -> None:
+	"""Before the reply: a summary card for each changed draft, then a new listing-copy proposal."""
 	for name in state["cards"][:MAX_CARDS]:
 		reply.send_text(session, summary_card(session, frappe.get_doc("Aqar Property", name)))
+	for text in proposal_messages(session, state["proposal"]) if state["proposal"] else []:
+		reply.send_text(session, text)
+
+
+def proposal_messages(session, proposal: dict) -> list[str]:
+	"""The whole proposal in one message, or English and Arabic apart when one would be too long."""
+	header = _t(session, "copy_header_saved" if proposal.get("saved") else "copy_header")
+	english = (
+		f"{_t(session, 'copy_title_en')} {proposal['titleEn']}\n"
+		f"{_t(session, 'copy_description_en')}\n{proposal['descriptionEn']}"
+	)
+	arabic = (
+		f"{_t(session, 'copy_title_ar')} {proposal['titleAr']}\n"
+		f"{_t(session, 'copy_description_ar')}\n{proposal['descriptionAr']}"
+	)
+	whole = "\n\n".join([header, english, arabic])
+	return [whole] if len(whole) <= reply.TEXT_LIMIT else [f"{header}\n\n{english}", arabic]
+
+
+def _copy_basis(doc) -> str:
+	"""A fingerprint of the facts listing copy is written from (gateway.facts_for); the texts themselves don't count."""
+	facts = {key: value for key, value in gateway.facts_for(doc).items() if key not in COPY_KEYS}
+	return hashlib.sha1(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _texts(doc) -> dict:
+	return {key: doc.get(field) or "" for key, field in COPY_FIELDS.items()}
+
+
+def _untagged(text: str) -> str:
+	"""Only AqarPro's own messages carry the automatic tag: the model's replies and the member's messages never do."""
+	return AUTOMATIC_TAG.sub("", text).strip()
 
 
 def _t(session, key: str, **kw) -> str:
 	return reply.t(session, key, **kw)
 
 
-def _room(session, room: str) -> str:
-	return reply.ROOM_NAMES_AR.get(room, room) if session.language == "ar" else room
+def _ar(session, value: str | None, arabic: dict) -> str | None:
+	return arabic.get(value, value) if session.language == "ar" else value
 
 
 def _missing_label(session, item: str) -> str:
@@ -590,17 +730,24 @@ def _missing_label(session, item: str) -> str:
 
 
 def _saved_facts(doc) -> dict:
-	"""property_dto's facts without the values it fills in for empty fields; long texts are cut to 300 characters."""
+	"""property_dto's facts without the values it fills in for empty fields; long texts are shortened to 300
+	characters and say so, or the model tells the member their saved text was cut off."""
 	facts = property_api.facts_snapshot(doc)
 	for key, field in DTO_DEFAULTS.items():
 		if not doc.get(field):
 			facts.pop(key)
 	facts.pop("ownerApproved")
 	return {
-		key: value[:300] if isinstance(value, str) else value
+		key: _shortened(value) if isinstance(value, str) else value
 		for key, value in facts.items()
 		if value not in ("", 0, [])
 	}
+
+
+def _shortened(text: str) -> str:
+	if len(text) <= 300:
+		return text
+	return f"{text[:300]}… [first 300 of {len(text)} characters shown here; the saved text is complete]"
 
 
 def _checked_facts(facts) -> dict:
@@ -616,7 +763,7 @@ def _writable_draft(session, state: dict):
 	"""The open draft, or None when nothing is open. An open property that is no longer a draft is refused."""
 	doc = _open_property(session)
 	if doc and doc.lifecycle != "draft":
-		state["link"] = _review_link(session, doc.name)
+		state["link"] = _review_link(session, f"inventory/{doc.name}")
 		errors.validation(
 			f"{doc.name} is no longer a draft, so it can't be changed here. Tell the member to change it in AqarPro "
 			"(AqarPro adds the link under your reply), or start a different property with save_property and new_property."
@@ -649,8 +796,8 @@ def _open_property(session):
 	return None
 
 
-def _review_link(session, name: str) -> str:
-	path = f"/{session.language or 'en'}/workspace/inventory/{name}"
+def _review_link(session, page: str) -> str:
+	path = f"/{session.language or 'en'}/workspace/{page}"
 	return make_login_link(session.user, session.organization, path)
 
 
@@ -668,19 +815,22 @@ def _system_prompt(session, role: str) -> str:
 
 
 def _history(session, batch: list[frappe._dict]) -> list[dict]:
-	"""The last messages since context_start, oldest first, then the batch; sign-in links never reach the model.
+	"""The last messages since context_start, oldest first, then the batch; sign-in links never reach the model,
+	and what AqarPro sent by itself (not the model) is tagged AUTOMATIC so the model never disowns it. Lead alerts
+	stay out: the model doesn't need buyers' names and phones.
 
 	The batch goes last because the conversation must end with the sender's message, and a reply sent while they
 	typed, or a sign-up finished after a carried batch, is newer than the batch.
 	"""
 	names = [msg.name for msg in batch]
-	fields = ["name", "direction", "message", "latitude", "longitude"]
+	fields = ["name", "direction", "message", "latitude", "longitude", "custom_ai_reply"]
 	earlier = frappe.get_all(
 		"WA Message",
 		filters={
 			"to": session.wa_profile,
 			"creation": (">=", session.context_start),
 			"name": ("not in", names),
+			"reference_doctype": ("!=", "CRM Lead"),
 		},
 		fields=fields,
 		order_by="creation desc, name desc",
@@ -693,8 +843,12 @@ def _history(session, batch: list[frappe._dict]) -> list[dict]:
 	history = []
 	for row in [*reversed(earlier), *current]:
 		text = labels.get(row.name) or LOGIN_LINK.sub("[sign-in link]", row.message or "")
+		if row.direction == "Incoming":
+			text = _untagged(text)
 		if row.latitude:
 			text = f"[location {row.latitude},{row.longitude}] {text}".strip()
+		if text and row.direction == "Outgoing" and not row.custom_ai_reply:
+			text = f"{AUTOMATIC} {text}"
 		if text:
 			history.append({"role": "user" if row.direction == "Incoming" else "assistant", "content": text})
 	return history

@@ -11,6 +11,7 @@ advertiser brand is exposed.
 from __future__ import annotations
 
 import json
+import re
 
 import frappe
 from frappe.rate_limiter import rate_limit
@@ -78,3 +79,13 @@ def get_branding(organization: str | None = None, domain: str | None = None):
 	if org.custom_org_status == "suspended":
 		raise frappe.DoesNotExistError
 	return {"id": org.name, "brand": org.custom_brand_name or org.organization_name, "nameAr": org.custom_name_ar or "", "logo": org.organization_logo}
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=300, seconds=60)
+def get_assistant_contact():
+	"""The WhatsApp assistant's number in digits, for wa.me links; None while the assistant is off."""
+	settings = frappe.db.get_singles_dict("Aqar Platform Settings", cast=True)
+	number = re.sub(r"\D", "", settings.assistant_whatsapp_number or "")
+	on = settings.assistant_enabled and settings.assistant_whatsapp_account
+	return {"whatsapp": number if on and number else None}

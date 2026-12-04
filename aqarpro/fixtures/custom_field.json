@@ -380,5 +380,17 @@
   "insert_after": "custom_campaign",
   "label": "Attribution History",
   "name": "CRM Lead-custom_attribution"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "WA Message",
+  "fieldname": "custom_ai_reply",
+  "fieldtype": "Check",
+  "default": "0",
+  "insert_after": "reference_docname",
+  "label": "AI Reply",
+  "description": "Written by the AqarPro assistant's AI model, not sent automatically by AqarPro.",
+  "read_only": 1,
+  "name": "WA Message-custom_ai_reply"
  }
 ]
