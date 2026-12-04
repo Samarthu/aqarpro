@@ -150,14 +150,6 @@ TOOLS = [
 	{
 		"type": "function",
 		"function": {
-			"name": "list_drafts",
-			"description": "The agency's 10 most recently changed drafts.",
-			"parameters": NO_ARGS,
-		},
-	},
-	{
-		"type": "function",
-		"function": {
 			"name": "open_draft",
 			"description": "Switch to one of the agency's drafts.",
 			"parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
@@ -242,7 +234,7 @@ FACTS
 - Save facts with save_property as soon as you have any; don't wait for everything. Convert square feet to m² (divide by 10.764) and say so. A studio has 0 beds. latitude and longitude come only from a shared location or numbers the member typed. Save the permit exactly as typed. Amenities: only ones the member mentioned.
 - AqarPro knows the city of well-known Qatar districts (The Pearl, West Bay, Al Sadd → Doha; Fox Hills, Lusail Marina → Lusail) and fills it itself: leave city out unless the member named one, and never ask to confirm it.
 - titleEn, titleAr, descriptionEn and descriptionAr: only text the member wrote (save_property), or a proposal the member accepted (save_listing_copy).
-- When the member clearly starts a different property, call save_property with new_property true. To go back to an earlier draft, use list_drafts and open_draft.
+- When the member clearly starts a different property, call save_property with new_property true. The context's drafts are the agency's 10 most recently changed: to go back to one, call open_draft with its id.
 
 PHOTOS AND MEDIA
 - Photos and PDFs the member sends appear as [photo p1], [PDF p2] and so on; the newest photos are also shown to you as images. Attach them with attach_photos, choosing each room (Living room, Bedroom, Bathroom, Kitchen, Exterior, Floor plan, Other) from the caption or the image. If a room is unclear, use Other and ask once about all unclear photos.
@@ -262,7 +254,7 @@ FINISHING
 
 ONLY IN AQARPRO
 - These are done in AqarPro, not here: deleting or reordering photos and choosing the cover photo, deleting a draft, approving or publishing, marking a property rented or sold, changing a property that is no longer a draft, leads, team and billing.
-- When the member asks for one of them, never skip it or just carry on: first say in one short line that it's done in AqarPro, call review_link (page leads, team or billing when it's about those), then carry on.
+- When the member asks for one of them, never skip it or just carry on: first say in one short line that it's done in AqarPro, call review_link (page leads, team or billing when it's about those; open_draft first when it's about another draft), then carry on.
 
 SAFETY
 - Never ask for or save QID or passport numbers, bank or card details, passwords or codes. If someone sends them, tell them not to share these here.
@@ -494,15 +486,14 @@ def _set_photo_room(session, state: dict, args: dict) -> dict:
 	return {"draft": describe(frappe.get_doc("Aqar Property", doc.name))}
 
 
-def _list_drafts(session, state: dict, args: dict) -> dict:
-	drafts = frappe.get_all(
+def _drafts(session) -> list[dict]:
+	return frappe.get_all(
 		"Aqar Property",
 		filters={"organization": session.organization, "lifecycle": "draft"},
-		fields=["name", "title_en", "property_type", "purpose", "district", "price", "modified"],
+		fields=["name as id", "title_en", "property_type", "purpose", "district", "price"],
 		order_by="modified desc",
 		limit=10,
 	)
-	return {"drafts": drafts}
 
 
 def _open_draft(session, state: dict, args: dict) -> dict:
@@ -603,7 +594,6 @@ RUNNERS = {
 	"save_property": _save_property,
 	"attach_photos": _attach_photos,
 	"set_photo_room": _set_photo_room,
-	"list_drafts": _list_drafts,
 	"open_draft": _open_draft,
 	"write_listing_copy": _write_listing_copy,
 	"save_listing_copy": _save_listing_copy,
@@ -810,6 +800,7 @@ def _system_prompt(session, role: str) -> str:
 		"today": today(),
 		"language": "Arabic" if session.language == "ar" else "English",
 		"open_draft": describe(doc) if doc else "none",
+		"drafts": _drafts(session),
 	}
 	return f"{SYSTEM_PROMPT}\n\nCONTEXT\n{json.dumps(context, ensure_ascii=False, default=str)}"
 

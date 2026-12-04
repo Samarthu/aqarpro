@@ -257,7 +257,7 @@ class TestAssistantAgent(AgentTestCase):
 
 	def test_lease_is_renewed_before_every_model_call(self):
 		self.session.db_set("processing_until", now_datetime())
-		replies = iter([_calls(("list_drafts", {})), _final("You have no drafts yet.")])
+		replies = iter([_calls(("review_link", {"page": "leads"})), _final("Your leads are in AqarPro.")])
 		leases = []
 
 		def chat(*args, **kwargs):
@@ -474,19 +474,27 @@ class TestAssistantAgent(AgentTestCase):
 			message["content"] = text
 			self.assertEqual(self.turn("photos", (message, usage), _final("never")), expected)
 
-	def test_list_and_open_draft(self):
+	def test_open_draft(self):
 		pearl = self._draft(self.org, self.owner, RENT)
-		self.turn(
-			"back to the Pearl one",
-			_calls(("list_drafts", {}), ("open_draft", {"id": pearl})),
-			_final("Opened."),
-		)
-		listed, opened = self._tool_results()
-		self.assertIn(pearl, [draft["name"] for draft in listed["drafts"]])
+		self.turn("back to the Pearl one", _calls(("open_draft", {"id": pearl})), _final("Opened."))
+		(opened,) = self._tool_results()
 		self.assertEqual(opened["draft"]["id"], pearl)
 		self.assertEqual(
 			frappe.db.get_value("Aqar WhatsApp Session", self.session.name, "open_property"), pearl
 		)
+
+	def test_context_lists_the_agencys_drafts(self):
+		"""The chat history starts over at each sign-in: told only the open draft, the model answered "I can't
+		find an Al Waab villa" for a draft the agency had."""
+		villa = self._draft(self.org, self.owner, {**RENT, "propertyType": "Villa", "district": "Al Waab"})
+		pearl = self._draft(self.org, self.owner, RENT)
+		other_org, other_owner = make_org()
+		self._draft(other_org, other_owner, RENT)
+		self.turn("make the Al Waab villa's exterior photo the cover", _final("That's done in AqarPro."))
+		context = json.loads(self.chat.call_args.args[1][0]["content"].split("CONTEXT\n", 1)[1])
+		self.assertEqual([draft["id"] for draft in context["drafts"]], [pearl, villa])
+		self.assertEqual(context["drafts"][1]["property_type"], "Villa")
+		self.assertEqual(context["drafts"][1]["district"], "Al Waab")
 
 	def _link_path(self, text: str) -> str:
 		found = re.search(r"whatsapp_login\?key=(\S+)", text)
