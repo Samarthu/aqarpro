@@ -48,9 +48,9 @@ def _accepts(account: str | None) -> bool:
 	settings = "Aqar Platform Settings"
 	if not frappe.db.get_single_value(settings, "assistant_enabled"):
 		return False
-	if not account or account != frappe.db.get_single_value(settings, "assistant_whatsapp_account"):
-		return False
-	return bool(frappe.db.get_single_value("WA Settings", "webhook_secret") or frappe.conf.developer_mode)
+	# ponytail: unsigned webhooks are accepted (user's call, 2026-12-04), so a forged POST can act as any
+	# sender; setting the Meta App Secret in WA Settings > Webhook Secret turns signature checks back on.
+	return bool(account) and account == frappe.db.get_single_value(settings, "assistant_whatsapp_account")
 
 
 def process(profile: str, message: str | None = None) -> None:
