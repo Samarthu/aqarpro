@@ -228,6 +228,7 @@ doc_events = {
 scheduler_events = {
 	"hourly": [
 		"aqarpro.connectors.dispatcher.run_scheduled_connector_sync",
+		"aqarpro.assistant.reminders.run",
 	],
 	"daily": [
 		"aqarpro.utils.quotas.roll_all_periods",

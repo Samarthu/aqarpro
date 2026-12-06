@@ -10,6 +10,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
 
+from aqarpro.api.organizations import KYC_DOCUMENTS
 from aqarpro.serializers import REVIEW_TO_DTO, iso, organization_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, org_command, write_audit
@@ -106,11 +107,32 @@ def decide_verification(organization: str, status: str, note: str):
 	_require_admin()
 	if status not in ("verified", "rejected") or not note.strip():
 		errors.validation(_("Choose verified or rejected and add a note."))
+	if status == "verified" and not frappe.db.exists("Aqar Verification", {"organization": organization, "kind": "Organization", "status": "pending-review"}):
+		errors.validation(_("This agency has no documents waiting for review."))
 	frappe.db.set_value("CRM Organization", organization, "custom_verification_status", status)
 	for name in frappe.get_all("Aqar Verification", filters={"organization": organization, "kind": "Organization", "status": "pending-review"}, pluck="name"):
 		frappe.db.set_value("Aqar Verification", name, {"status": "approved" if status == "verified" else "rejected", "reviewer": frappe.session.user, "reviewed_at": now_datetime(), "notes": note[:1000]})
 	write_audit(organization=organization, actor=frappe.session.user, role="super-admin", action=f"verification:{status}", target_doctype="CRM Organization", target_name=organization, note=note[:1000])
 	return {"id": organization, "organization": organization_dto(organization)}
+
+
+@frappe.whitelist(methods=["GET"])
+def verification_document(organization: str, kind: str):
+	"""Stream one KYC document of the agency's latest submission to a platform admin (private files are
+	otherwise readable only by the agency's own members)."""
+	_require_admin()
+	field = KYC_DOCUMENTS.get(kind)
+	if not field:
+		errors.validation(_("Unknown document type."))
+	url = frappe.db.get_value("Aqar Verification", {"organization": organization, "kind": "Organization"}, field, order_by="creation desc")
+	name = url and frappe.db.get_value("File", {"file_url": url, "is_private": 1, "attached_to_doctype": "CRM Organization", "attached_to_name": organization})
+	if not name:
+		frappe.throw(_("Document not found."), frappe.DoesNotExistError)
+	file = frappe.get_doc("File", name)
+	write_audit(organization=organization, actor=frappe.session.user, role="super-admin", action="verification-document-viewed", target_doctype="CRM Organization", target_name=organization, note=kind)
+	frappe.local.response.filename = file.file_name
+	frappe.local.response.filecontent = file.get_content()
+	frappe.local.response.type = "download"
 
 
 @frappe.whitelist(methods=["POST"])

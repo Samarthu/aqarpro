@@ -17,6 +17,7 @@ from aqarpro.api import property as property_api
 from aqarpro.api.publishing import canonical_missing
 from aqarpro.api.session import make_login_link
 from aqarpro.assistant import inbound, media, onboarding, places, reply
+from aqarpro.serializers import OVERVIEW
 from aqarpro.utils import errors
 from aqarpro.utils.command import safe_commit
 from aqarpro.utils.quotas import check_assistant_allowance, count_assistant_turn
@@ -29,9 +30,9 @@ TURNS_PER_HOUR = 30
 LOGIN_LINK = re.compile(r"\S*whatsapp_login\?key=\S*")
 AUTOMATIC = "[Automatic AqarPro message]"
 AUTOMATIC_TAG = re.compile(r"\[\s*automatic\s+aqarpro\s+message\s*\]", re.IGNORECASE)
-WEB_ONLY = {"Human factual and bilingual review", "Verified permit and advertiser approval"}
+WEB_ONLY = {"Human review", "Verified permit and advertiser approval"}
 CARD_TOOLS = {"save_property", "attach_photos", "set_photo_room", "open_draft", "save_listing_copy"}
-LINK_PAGES = ("leads", "team", "billing")
+LINK_PAGES = ("leads", "team", "billing", "verification")
 COPY_FIELDS = {
 	"titleEn": "title_en",
 	"titleAr": "title_ar",
@@ -79,8 +80,9 @@ FACTS = {
 		"permit": {"type": "string", "maxLength": 100},
 		"furnishing": {"type": "string", "enum": ["Furnished", "Semi-furnished", "Unfurnished"]},
 		"amenities": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 140}},
-		"titleEn": {"type": "string", "maxLength": 200},
-		"titleAr": {"type": "string", "maxLength": 200},
+		**{key: {"type": "string", "enum": list(values)} for key, (_field, values) in OVERVIEW.items()},
+		"titleEn": {"type": "string", "maxLength": 140},
+		"titleAr": {"type": "string", "maxLength": 140},
 		"descriptionEn": {"type": "string", "maxLength": 12000},
 		"descriptionAr": {"type": "string", "maxLength": 12000},
 	},
@@ -159,13 +161,15 @@ TOOLS = [
 		"type": "function",
 		"function": {
 			"name": "write_listing_copy",
-			"description": "Draft English and Arabic titles and descriptions from the open draft's saved facts. "
-			"Uses 1 AI credit. AqarPro sends the member the whole proposal just before your reply; "
-			"only save_listing_copy saves it.",
+			"description": "Draft English and Arabic titles and descriptions from the open draft's saved facts, or, "
+			"with arabic_only true, translate the member's saved English title and description into Arabic and "
+			"leave the English untouched. Uses 1 AI credit. AqarPro sends the member the proposal just before "
+			"your reply; only save_listing_copy saves it.",
 			"parameters": {
 				"type": "object",
 				"properties": {
-					"tone": {"type": "string", "enum": ["professional", "warm", "luxury", "concise"]}
+					"tone": {"type": "string", "enum": ["professional", "warm", "luxury", "concise"]},
+					"arabic_only": {"type": "boolean"},
 				},
 			},
 		},
@@ -233,23 +237,27 @@ FACTS
 - Use only facts the member gave or your tools returned. Never guess or invent prices, amenities, views, distances, permits or legal status. Ask when something is ambiguous: "Is 15,000 QAR per month or per year?", "3 bedrooms plus a maid's room?"
 - Save facts with save_property as soon as you have any; don't wait for everything. Convert square feet to m² (divide by 10.764) and say so. A studio has 0 beds. latitude and longitude come only from a shared location or numbers the member typed. Save the permit exactly as typed. Amenities: only ones the member mentioned.
 - AqarPro knows the city of well-known Qatar districts (The Pearl, West Bay, Al Sadd → Doha; Fox Hills, Lusail Marina → Lusail) and fills it itself: leave city out unless the member named one, and never ask to confirm it.
-- titleEn, titleAr, descriptionEn and descriptionAr: only text the member wrote (save_property), or a proposal the member accepted (save_listing_copy).
+- titleEn, titleAr, descriptionEn and descriptionAr: only text the member wrote (save_property), or a proposal the member accepted (save_listing_copy). When the member sends a title or description, save their words as they are (drop only a leading label such as "Description:"); never shorten or rewrite them. Titles are at most 140 characters: if longer, ask for a shorter one.
+- Arabic is optional. A listing with an English title and description is complete. Never say Arabic is missing, needed or required. Write Arabic only when the member asks for it: then call write_listing_copy with arabic_only true, which translates their own English.
+- Overview facts (parking, contractTerm, acType, kitchen, depositQar, commission, utilities = Kahramaa electricity and water, buildingType): save only what the member says, mapping their words to the allowed values.
 - When the member clearly starts a different property, call save_property with new_property true. The context's drafts are the agency's 10 most recently changed: to go back to one, call open_draft with its id.
 
 PHOTOS AND MEDIA
 - Photos and PDFs the member sends appear as [photo p1], [PDF p2] and so on; the newest photos are also shown to you as images. Attach them with attach_photos, choosing each room (Living room, Bedroom, Bathroom, Kitchen, Exterior, Floor plan, Other) from the caption or the image. If a room is unclear, use Other and ask once about all unclear photos.
+- Never offer, suggest or ask about editing, enhancing, brightening, retouching or staging photos, or about photo quality. Just attach them.
 - PDFs can only be floor plans (kind floor-plan). A property holds at most 60 files. Location data is removed from photos.
 - To change a room later, call set_photo_room with the photo's number in the draft's photos list.
 - Voice notes reach you as their transcript. A shared location reaches you as [location lat,lng]: save it as latitude and longitude.
 
 ASKING
-- Ask for what is missing, most important first, one or two items per message: purpose; property type; price (per month or per year for rent); district and city; beds, baths and area; furnishing; permit number; location pin; at least 3 photos (living room, bedroom, bathroom, kitchen, exterior) and a floor plan if they have one.
+- Ask for what is missing, most important first, one or two items per message: purpose; property type; price (per month or per year for rent); district and city; beds, baths and area; furnishing.
+- Then, before the permit and photos, ask the overview facts the draft doesn't have yet, all in ONE message the member can answer in one line or skip, for example: "A few quick details for the listing: parking (covered/shared/street), contract term (annual/monthly), AC (central/split), kitchen (open/closed), deposit, commission, Kahramaa included?, building type (tower/compound/villa). Reply with what applies, or say skip." For sale, leave out contract term and deposit. Ask this once; if the member skips, don't ask again.
+- Then: permit number; location pin; at least 3 photos (living room, bedroom, bathroom, kitchen, exterior) and a floor plan if they have one.
 - When a question has 2 or 3 fixed answers, ask it with ask_choice.
-- Portals need all of this, plus English and Arabic titles and descriptions, before the property can be published. Say this once, not in every message.
-- When the main facts are in, offer to write the titles and descriptions (write_listing_copy, 1 AI credit). AqarPro sends the member the whole proposal, in both languages, just before your reply: don't repeat it, ask with ask_choice whether to save it. When the member accepts (a tap or a typed yes), call save_listing_copy. For changes, save the member's own wording with save_property, or write it again with another tone.
+- Only if no English title or description is saved once the main facts are in, offer to write them (write_listing_copy, 1 AI credit). AqarPro sends the member the whole proposal just before your reply: don't repeat it, ask with ask_choice whether to save it. When the member accepts (a tap or a typed yes), call save_listing_copy. For changes, save the member's own wording with save_property, or write it again with another tone. If the member already wrote their own English, never offer to rewrite it.
 
 FINISHING
-- When the member is done ("done", "publish it"), call review_link and say in one line what is still needed. AqarPro shows the summary card and adds the link under your reply, so never list the facts or write a link yourself.
+- When the member is done ("done", "publish it"), call review_link and say in one line what is still needed. If the context says agency_verified is false, also say once that publishing to portals and ads starts after AqarPro verifies the agency (CR, Computer Card and trade license, uploaded in AqarPro), and call review_link with page verification instead. AqarPro shows the summary card and adds the link under your reply, so never list the facts or write a link yourself.
 - Never say a property is live, published, approved or sent to a portal.
 
 ONLY IN AQARPRO
@@ -511,10 +519,13 @@ def _write_listing_copy(session, state: dict, args: dict) -> dict:
 	doc = _open_property(session)
 	if not doc or doc.lifecycle != "draft":
 		errors.validation("No draft is open. Save the property first.")
-	result = ai_api.generate_listing_copy(
-		property_name=doc.name, expected_revision=doc.revision, tone=str(args.get("tone") or "professional")
-	)
-	proposal = {key: str(result["proposal"].get(key) or "") for key in COPY_KEYS}
+	if args.get("arabic_only"):
+		result = ai_api.translate_listing_copy(property_name=doc.name, expected_revision=doc.revision)
+	else:
+		result = ai_api.generate_listing_copy(
+			property_name=doc.name, expected_revision=doc.revision, tone=str(args.get("tone") or "professional")
+		)
+	proposal = {key: str(value) for key, value in result["proposal"].items() if key in COPY_KEYS and value}
 	reply.update_state(
 		session,
 		proposal={**proposal, "property": doc.name, "basis": _copy_basis(doc), "texts": _texts(doc)},
@@ -532,14 +543,18 @@ def _save_listing_copy(session, state: dict, args: dict) -> dict:
 	proposal = reply.get_state(session).proposal
 	if not doc or not proposal or proposal.get("property") != doc.name:
 		errors.validation("There is no proposal for the open draft. Call write_listing_copy first.")
-	if proposal.get("basis") != _copy_basis(doc):
+	keys = [key for key in COPY_KEYS if key in proposal]
+	english_changed = "titleEn" not in keys and any(
+		_texts(doc)[key] != (proposal.get("texts") or {}).get(key, "") for key in ("titleEn", "descriptionEn")
+	)
+	if proposal.get("basis") != _copy_basis(doc) or english_changed:
 		errors.validation(
 			"The draft's facts changed after this proposal, so it may be wrong. "
 			"Offer to write it again with write_listing_copy (1 AI credit)."
 		)
 	before, now = proposal.get("texts") or {}, _texts(doc)
-	kept = [key for key in COPY_KEYS if now[key] != before.get(key, "")]
-	if changes := {key: proposal[key] for key in COPY_KEYS if key not in kept}:
+	kept = [key for key in keys if now[key] != before.get(key, "")]
+	if changes := {key: proposal[key] for key in keys if key not in kept}:
 		property_api.revise(
 			name=doc.name,
 			expected_revision=doc.revision,
@@ -646,6 +661,15 @@ def summary_card(session, doc) -> str:
 		_ar(session, doc.furnishing, reply.FURNISHING_AR),
 	]
 	lines.append(" · ".join(filter(None, specs)))
+	overview = [
+		_t(session, f"card_{key}", value=_ar(session, doc.get(field), reply.OVERVIEW_AR))
+		for key, (field, _values) in OVERVIEW.items()
+		if doc.get(field)
+	]
+	if flt(doc.deposit) > 0:
+		overview.append(_t(session, "card_deposit", value=f"{flt(doc.deposit):,.0f}"))
+	if overview:
+		lines.append(" · ".join(overview))
 	if doc.moj_permit_number:
 		lines.append(_t(session, "card_permit", permit=doc.moj_permit_number))
 	media = sorted(doc.media or [], key=lambda row: cint(row.sort_order))
@@ -679,16 +703,20 @@ def _send_updates(session, state: dict) -> None:
 def proposal_messages(session, proposal: dict) -> list[str]:
 	"""The whole proposal in one message, or English and Arabic apart when one would be too long."""
 	header = _t(session, "copy_header_saved" if proposal.get("saved") else "copy_header")
-	english = (
-		f"{_t(session, 'copy_title_en')} {proposal['titleEn']}\n"
-		f"{_t(session, 'copy_description_en')}\n{proposal['descriptionEn']}"
-	)
-	arabic = (
-		f"{_t(session, 'copy_title_ar')} {proposal['titleAr']}\n"
-		f"{_t(session, 'copy_description_ar')}\n{proposal['descriptionAr']}"
-	)
-	whole = "\n\n".join([header, english, arabic])
-	return [whole] if len(whole) <= reply.TEXT_LIMIT else [f"{header}\n\n{english}", arabic]
+
+	def part(title: str, description: str, lang: str) -> str:
+		lines = []
+		if proposal.get(title):
+			lines.append(f"{_t(session, f'copy_title_{lang}')} {proposal[title]}")
+		if proposal.get(description):
+			lines.append(f"{_t(session, f'copy_description_{lang}')}\n{proposal[description]}")
+		return "\n".join(lines)
+
+	parts = [text for text in (part("titleEn", "descriptionEn", "en"), part("titleAr", "descriptionAr", "ar")) if text]
+	whole = "\n\n".join([header, *parts])
+	if len(whole) <= reply.TEXT_LIMIT or len(parts) < 2:
+		return [whole]
+	return [f"{header}\n\n{parts[0]}", parts[1]]
 
 
 def _copy_basis(doc) -> str:
@@ -800,6 +828,8 @@ def _system_prompt(session, role: str) -> str:
 		"today": today(),
 		"language": "Arabic" if session.language == "ar" else "English",
 		"open_draft": describe(doc) if doc else "none",
+		"agency_verified": frappe.db.get_value("CRM Organization", session.organization, "custom_verification_status")
+		== "verified",
 		"drafts": _drafts(session),
 	}
 	return f"{SYSTEM_PROMPT}\n\nCONTEXT\n{json.dumps(context, ensure_ascii=False, default=str)}"

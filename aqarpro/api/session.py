@@ -115,15 +115,10 @@ def whatsapp_login(key: str) -> None:
 	claimed = bool(link) and frappe.cache.delete(frappe.cache.make_key(cache_key)) == 1
 	user = link["user"] if claimed else None
 	if not user or not frappe.db.get_value("User", user, "enabled") or is_platform_admin(user):
-		frappe.respond_as_web_page(
-			_("Link expired"),
-			_(
-				"This sign-in link has expired or was already used. "
-				"Send login to the AqarPro WhatsApp assistant for a new one."
-			),
-			http_status_code=403,
-			indicator_color="red",
-		)
+		# The web page explains it and offers a new link on WhatsApp or an email code; nobody is signed in.
+		locale = "ar" if claimed and str(link.get("path", "")).startswith("/ar/") else "en"
+		frappe.local.response["type"] = "redirect"
+		frappe.local.response["location"] = f"/{locale}/link-expired"
 		return
 	_sign_in(user)
 	organization = link.get("organization")

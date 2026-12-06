@@ -15,6 +15,7 @@
   "ai_api_key",
   "assistant_section",
   "assistant_enabled",
+  "assistant_reminders_enabled",
   "assistant_whatsapp_account",
   "assistant_whatsapp_number",
   "assistant_stt_model",
@@ -84,6 +85,14 @@
    "fieldtype": "Check",
    "label": "Assistant Enabled",
    "description": "Kill switch: when off, incoming WhatsApp messages get no assistant reply."
+  },
+  {
+   "fieldname": "assistant_reminders_enabled",
+   "fieldtype": "Check",
+   "label": "Send continue reminders",
+   "default": "0",
+   "depends_on": "assistant_enabled",
+   "description": "Hourly: one WhatsApp nudge to members who stopped mid-signup or mid-listing 2-22 hours ago (inside the 24-hour window)."
   },
   {
    "fieldname": "assistant_whatsapp_account",

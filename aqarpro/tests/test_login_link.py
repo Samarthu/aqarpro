@@ -6,8 +6,10 @@ from frappe.auth import CookieManager
 from frappe.tests import IntegrationTestCase
 from werkzeug.wrappers import Response
 
+from aqarpro.api.organizations import signup
 from aqarpro.api.session import login_with_code, make_login_link, request_login_code, whatsapp_login
 from aqarpro.tests.factory import make_org, make_user
+from aqarpro.utils.errors import AqarConflictError
 
 CODE = "424242"
 
@@ -35,7 +37,7 @@ class TestLoginLink(IntegrationTestCase):
 		self.assertEqual((response.type, response.location), ("redirect", "/en/workspace/inventory/P1"))
 		response = self._open(link)
 		self.login_manager.login_as.assert_called_once()
-		self.assertEqual(response.http_status_code, 403)
+		self.assertEqual((response.type, response.location), ("redirect", "/en/link-expired"))
 
 	def _stale_session_cookies(self) -> CookieManager:
 		# A request carrying an expired session queues the session cookies for deletion, and Frappe deletes
@@ -90,13 +92,11 @@ class TestLoginLink(IntegrationTestCase):
 		user = make_user()
 		link = make_login_link(user, None, "/en/workspace")
 		frappe.db.set_value("User", user, "enabled", 0)
-		self.assertEqual(self._open(link).http_status_code, 403)
+		self.assertEqual(self._open(link).location, "/en/link-expired")
 		self.login_manager.login_as.assert_not_called()
 
 	def test_login_link_refuses_platform_admin(self):
-		self.assertEqual(
-			self._open(make_login_link("Administrator", None, "/en/workspace")).http_status_code, 403
-		)
+		self.assertEqual(self._open(make_login_link("Administrator", None, "/ar/workspace")).location, "/ar/link-expired")
 		self.login_manager.login_as.assert_not_called()
 
 	# ------------------------------------------------- sign in with an emailed code
@@ -157,3 +157,13 @@ class TestLoginLink(IntegrationTestCase):
 		self._request_code(user)
 		login_with_code(user, CODE)
 		self.assertTrue(self._last_sid(cookies).startswith("sid=fresh-sid"))
+
+	def test_signup_with_existing_email_points_to_sign_in(self):
+		user = make_user()
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.addCleanup(frappe.cache.delete_keys, "rl:")
+		before = frappe.db.count("CRM Organization")
+		with self.assertRaisesRegex(AqarConflictError, "already has an AqarPro account"):
+			signup(email=user.upper(), full_name="Someone", password="a-long-password-1", organization_name=f"Dup {frappe.generate_hash(length=6)}")
+		self.assertEqual(frappe.db.count("CRM Organization"), before)

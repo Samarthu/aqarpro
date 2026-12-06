@@ -23,6 +23,8 @@ from aqarpro.serializers import job_dto, property_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, lock_row, org_command, org_read
 from aqarpro.utils.quotas import ACTIVE_JOB_STATUSES, reserve_listing, reserve_portals
+from aqarpro.utils.verification import MISSING as VERIFICATION_MISSING
+from aqarpro.utils.verification import is_verified, require_verified
 
 MAX_ATTEMPTS = 100
 
@@ -34,14 +36,10 @@ def _usable_media(doc):
 def canonical_missing(doc) -> list[str]:
 	"""What the property itself still lacks before any destination can take it (canonicalPreflight)."""
 	missing: list[str] = []
-	if not (doc.description_en or "").strip():
-		missing.append("English description")
-	if not (doc.description_ar or "").strip():
-		missing.append("Arabic description")
 	if not (doc.title_en or "").strip():
 		missing.append("English property title")
-	if not (doc.title_ar or "").strip():
-		missing.append("Arabic property title")
+	if not (doc.description_en or "").strip():
+		missing.append("English description")
 	if flt(doc.price) <= 0:
 		missing.append("Valid asking price")
 	if flt(doc.area_sqm) <= 0 or cint(doc.bathrooms) < 1:
@@ -59,11 +57,12 @@ def canonical_missing(doc) -> list[str]:
 	if not (doc.moj_permit_number or "").strip() or not doc.owner_approved:
 		missing.append("Verified permit and advertiser approval")
 	if not doc.facts_reviewed or not doc.copy_reviewed:
-		missing.append("Human factual and bilingual review")
+		missing.append("Human review")
 	media = _usable_media(doc)
 	if len([r for r in media if r.kind == "image" and r.room not in ("Floor plan", "Other")]) < 3:
 		missing.append("At least three categorized media assets")
 	return missing
+
 
 
 def preflight(doc, destination: str) -> list[str]:
@@ -74,6 +73,8 @@ def preflight(doc, destination: str) -> list[str]:
 		missing.append("Floor plan")
 	if doc.lifecycle == "archived":
 		missing.append("Archived property")
+	if not is_verified(doc.organization):
+		missing.append(VERIFICATION_MISSING)
 
 	config = frappe.db.get_value(
 		"Aqar Connector Config",
@@ -149,6 +150,7 @@ def approve_and_queue(name: str, expected_revision: int, destinations: str | lis
 		errors.validation(_("Review and approve the current property, destinations and setup first."))
 	lock_row("Aqar Property", name)
 	doc = frappe.get_doc("Aqar Property", name)
+	require_verified(doc.organization)
 	if cint(expected_revision) != cint(doc.revision):
 		errors.conflict(_("Property changed. Review the current revision again."))
 
@@ -214,6 +216,7 @@ def retry(job_id: str, expected_revision: int, approved: bool = False):
 	lock_row("Aqar Publishing Job", job_id)
 	job = frappe.get_doc("Aqar Publishing Job", job_id)
 	doc = frappe.get_doc("Aqar Property", job.property)
+	require_verified(doc.organization)
 	if cint(expected_revision) != cint(doc.revision):
 		errors.conflict(_("Property changed. Review the current revision again."))
 	if job.status in ACTIVE_JOB_STATUSES and cint(job.property_revision) == cint(doc.revision):

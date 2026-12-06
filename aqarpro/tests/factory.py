@@ -35,6 +35,11 @@ def make_org(plan_code: str = "starter", organization_type: str = "agency") -> t
 	return org, owner
 
 
+def verify_org(org: str) -> None:
+	"""AqarPro approved the agency's KYC documents, so it may publish (utils/verification.py)."""
+	frappe.db.set_value("CRM Organization", org, "custom_verification_status", "verified")
+
+
 def add_member(org: str, role: str = "agent", available: int = 1) -> str:
 	frappe.set_user("Administrator")
 	user = make_user(full_name=f"Member {role}")
