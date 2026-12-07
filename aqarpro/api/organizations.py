@@ -162,7 +162,8 @@ def signup(
 	email = validate_email_address((email or "").strip().lower(), throw=True)
 	full_name = _text(full_name, _("Full name"), 140)
 	if frappe.db.exists("User", email):
-		errors.validation(_("An account already exists for this email. Sign in instead."))
+		# A conflict (not a validation error) lets the signup form offer "Sign in with a code" for this email.
+		errors.conflict(_("This email already has an AqarPro account. Sign in with a code sent to it."))
 
 	user = _create_user(email, full_name, password)
 	org = create_organization_records(
@@ -227,9 +228,10 @@ def update_profile(
 	doc.custom_name_ar = _text(name_ar, _("Arabic name"), required=False)
 	doc.custom_org_type = ORG_TYPE_FROM_DTO[organization_type]
 	doc.custom_country = country
+	legal = (doc.custom_business_name or "", doc.custom_moj_license or "")
 	doc.custom_business_name = _text(business_name, _("Business name"), required=False)
 	doc.custom_moj_license = _text(license, _("License"), 100, required=False)
-	if doc.custom_verification_status == "verified":
+	if doc.custom_verification_status == "verified" and legal != (doc.custom_business_name, doc.custom_moj_license):
 		doc.custom_verification_status = "verification-pending"
 	_bump(doc)
 	doc.save(ignore_permissions=True)
@@ -275,24 +277,93 @@ def update_settings(organization: str, revision: int, settings: str | dict):
 	return {"id": organization, "organization": organization_dto(doc)}
 
 
+# KYC documents an agency uploads before it may publish (utils/verification.py).
+KYC_DOCUMENTS = {"cr": "cr_document", "computer_card": "computer_card_document", "trade_license": "trade_license_document"}
+KYC_NUMBERS = {"cr_number": "CR number", "computer_card_number": "Computer Card number", "trade_license_number": "Trade license number"}
+KYC_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
+KYC_MAX_BYTES = 10 * 1024 * 1024
+
+
+@frappe.whitelist(methods=["POST"])
+@org_command("profile", idempotent=False)
+def upload_verification_document(organization: str, kind: str):
+	"""Store one KYC document as a private file of this organization (members can't write CRM Organization,
+	so Frappe's upload_file would refuse)."""
+	if kind not in KYC_DOCUMENTS:
+		errors.validation(_("Unknown document type."))
+	upload = frappe.request.files.get("file") if frappe.request else None
+	if not upload or not upload.filename:
+		errors.validation(_("Choose a file to upload."))
+	filename = upload.filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:120]
+	if not filename.lower().endswith(KYC_EXTENSIONS):
+		errors.validation(_("Upload a PDF, JPG, PNG or WEBP file."))
+	content = upload.stream.read(KYC_MAX_BYTES + 1)
+	if not content or len(content) > KYC_MAX_BYTES:
+		errors.validation(_("The file must be smaller than 10 MB."))
+	file = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": f"kyc-{kind}-{filename}",
+			"attached_to_doctype": "CRM Organization",
+			"attached_to_name": organization,
+			"is_private": 1,
+			"content": content,
+		}
+	).insert(ignore_permissions=True)
+	current().audit("verification-document-uploaded", "CRM Organization", organization, note=kind)
+	return {"file_url": file.file_url, "name": file.file_name}
+
+
+def _own_private_file(organization: str, url: str | None, label: str) -> str:
+	"""A private file uploaded for this organization; another agency's file URL is refused."""
+	# Frappe stores identical content once and shares the URL between File rows, so look for this
+	# organization's own private row rather than any row with the URL.
+	own = isinstance(url, str) and frappe.db.exists(
+		"File",
+		{"file_url": url, "is_private": 1, "attached_to_doctype": "CRM Organization", "attached_to_name": organization},
+	)
+	if not own:
+		errors.validation(_("Upload the {0} here first.").format(label))
+	return url
+
+
 @frappe.whitelist(methods=["POST"])
 @org_command("profile")
-def submit_verification(organization: str, revision: int, evidence: str | None = None, notes: str = ""):
+def submit_verification(
+	organization: str,
+	revision: int,
+	business_name: str = "",
+	cr_number: str = "",
+	computer_card_number: str = "",
+	trade_license_number: str = "",
+	cr_document: str | None = None,
+	computer_card_document: str | None = None,
+	trade_license_document: str | None = None,
+	notes: str = "",
+):
 	doc = frappe.get_doc("CRM Organization", organization)
 	_check_revision(doc, revision)
-	if not (doc.custom_business_name or "").strip() or not (doc.custom_moj_license or "").strip():
-		errors.validation(_("Add your legal business name and license before submitting."))
-	if evidence:
-		file_org = frappe.db.get_value("File", {"file_url": evidence}, ["attached_to_doctype", "attached_to_name", "is_private"], as_dict=True)
-		if not file_org or not file_org.is_private:
-			errors.validation(_("Upload verification evidence as a private file."))
+	if doc.custom_verification_status == "verified":
+		errors.validation(_("Your agency is already verified."))
+	if business_name:
+		doc.custom_business_name = _text(business_name, _("Legal business name"))
+	if not (doc.custom_business_name or "").strip():
+		errors.validation(_("Add your legal business name (as on the CR)."))
+	numbers = {field: _text(value, _(KYC_NUMBERS[field]), 60) for field, value in (
+		("cr_number", cr_number), ("computer_card_number", computer_card_number), ("trade_license_number", trade_license_number))}
+	files = {
+		"cr_document": _own_private_file(organization, cr_document, _("CR document")),
+		"computer_card_document": _own_private_file(organization, computer_card_document, _("Computer Card")),
+		"trade_license_document": _own_private_file(organization, trade_license_document, _("trade license")),
+	}
 	frappe.get_doc(
 		{
 			"doctype": "Aqar Verification",
 			"organization": organization,
 			"kind": "Organization",
 			"status": "pending-review",
-			"evidence": evidence,
+			**numbers,
+			**files,
 			"notes": _text(notes, _("Notes"), 1000, required=False),
 		}
 	).insert(ignore_permissions=True)

@@ -6,7 +6,7 @@ from aqarpro.api.billing import apply_plan_change, get_entitlements
 from aqarpro.api.organizations import change_member, invite_member
 from aqarpro.api.publishing import approve_and_queue
 from aqarpro.patches.v1_0 import set_assistant_allowance
-from aqarpro.tests.factory import make_org, prepare, ready_property
+from aqarpro.tests.factory import make_org, prepare, ready_property, verify_org
 from aqarpro.utils.errors import AqarCapacityError, AqarConflictError
 from aqarpro.utils.quotas import (
 	check_assistant_allowance,
@@ -37,6 +37,7 @@ class TestQuotasAndOrganizations(IntegrationTestCase):
 			prepare(self.org, "meta-catalog")
 
 	def test_listing_quota(self):
+		verify_org(self.org)
 		frappe.set_user(self.owner)
 		prepare(self.org, "property-finder")
 		for _ in range(3):

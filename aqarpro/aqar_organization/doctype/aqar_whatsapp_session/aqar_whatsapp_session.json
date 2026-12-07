@@ -18,6 +18,8 @@
   "processing_until",
   "last_seen",
   "paused",
+  "last_reminder_at",
+  "reminder_key",
   "verification_section",
   "code_hash",
   "code_expires",
@@ -105,6 +107,19 @@
    "fieldname": "paused",
    "fieldtype": "Check",
    "label": "Paused"
+  },
+  {
+   "fieldname": "last_reminder_at",
+   "fieldtype": "Datetime",
+   "label": "Last reminder at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reminder_key",
+   "fieldtype": "Data",
+   "label": "Reminder key",
+   "read_only": 1,
+   "description": "The onboarding step or draft the last reminder was about; one reminder each."
   },
   {
    "fieldname": "verification_section",

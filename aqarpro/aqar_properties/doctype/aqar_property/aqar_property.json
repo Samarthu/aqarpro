@@ -37,6 +37,15 @@
   "bedrooms",
   "bathrooms",
   "area_sqm",
+  "overview_section",
+  "parking",
+  "contract_term",
+  "ac_type",
+  "kitchen",
+  "commission",
+  "column_break_overview",
+  "utilities",
+  "building_type",
   "location_section",
   "city",
   "district",
@@ -244,6 +253,57 @@
    "non_negative": 1
   },
   {
+   "fieldname": "overview_section",
+   "fieldtype": "Section Break",
+   "label": "Overview"
+  },
+  {
+   "fieldname": "parking",
+   "fieldtype": "Select",
+   "label": "Parking",
+   "options": "\nNone\nStreet\nShared\nDedicated covered\nDedicated open"
+  },
+  {
+   "fieldname": "contract_term",
+   "fieldtype": "Select",
+   "label": "Contract Term",
+   "options": "\nMonthly\n6 months\nAnnual\nFlexible"
+  },
+  {
+   "fieldname": "ac_type",
+   "fieldtype": "Select",
+   "label": "Air Conditioning",
+   "options": "\nCentral\nSplit\nWindow\nNone"
+  },
+  {
+   "fieldname": "kitchen",
+   "fieldtype": "Select",
+   "label": "Kitchen",
+   "options": "\nOpen\nClosed"
+  },
+  {
+   "fieldname": "commission",
+   "fieldtype": "Select",
+   "label": "Commission",
+   "options": "\nNone\nHalf month\nOne month\n2%\nOther"
+  },
+  {
+   "fieldname": "column_break_overview",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "utilities",
+   "fieldtype": "Select",
+   "label": "Utilities (Kahramaa)",
+   "options": "\nIncluded\nNot included\nCapped"
+  },
+  {
+   "fieldname": "building_type",
+   "fieldtype": "Select",
+   "label": "Building Type",
+   "options": "\nApartment building\nTower\nCompound\nVilla\nStandalone"
+  },
+  {
    "fieldname": "location_section",
    "fieldtype": "Section Break",
    "label": "Location"
@@ -352,7 +412,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-12-06 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Properties",
  "name": "Aqar Property",

@@ -12,7 +12,7 @@ from aqarpro.ai import gateway
 from aqarpro.api import property as property_api
 from aqarpro.api.publishing import canonical_missing, preflight
 from aqarpro.assistant import agent, inbound, onboarding, reply
-from aqarpro.tests.factory import incoming, make_bot_account, make_org, ready_property
+from aqarpro.tests.factory import incoming, make_bot_account, make_org, ready_property, verify_org
 
 RENT = {
 	"purpose": "rent",
@@ -411,6 +411,88 @@ class TestAssistantAgent(AgentTestCase):
 		self.assertIn("مشرقة.", shown)
 		self.assertNotIn(reply.TEXTS["en"]["copy_header"], shown)
 
+	def test_english_copy_completes_the_listing_without_arabic(self):
+		"""Arabic is optional: English title and description never leave "titles and descriptions" missing."""
+		facts = {**RENT, "titleEn": "Ruba Ezdan… Your Home Is Ready", "descriptionEn": "Description\nFully furnished."}
+		self.turn("flat", _calls(("save_property", {"facts": facts})), _final("Saved."))
+		card = self._turn_replies()[0]
+		missing = card.split("Still missing:", 1)[1] if "Still missing:" in card else ""
+		self.assertNotIn("title", missing)
+		self.assertNotIn("description", missing)
+		self.assertNotIn("Arabic", card)
+		name = frappe.db.get_value("Aqar WhatsApp Session", self.session.name, "open_property")
+		self.assertEqual(frappe.db.get_value("Aqar Property", name, "description_en"), facts["descriptionEn"])
+
+	def test_missing_english_copy_is_named_separately(self):
+		self.turn("flat", _calls(("save_property", {"facts": {**RENT, "titleEn": "Flat"}})), _final("Saved."))
+		card = self._turn_replies()[0]
+		self.assertIn("Still missing: description", card)
+		self.assertNotIn("titles and descriptions", card)
+
+	def test_arabic_only_translates_and_keeps_the_members_english(self):
+		own = {"titleEn": "Ruba Ezdan apartment", "descriptionEn": "My own words about the flat."}
+		self.turn("flat", _calls(("save_property", {"facts": {**RENT, "city": "Doha", **own}})), _final("Saved."))
+		translated = {"titleAr": "شقة روبا إزدان", "descriptionAr": "كلماتي عن الشقة."}
+		chat_json = self._patch("aqarpro.ai.gateway._chat_json", return_value=(translated, {}))
+		self.turn(
+			"add arabic",
+			_calls(("write_listing_copy", {"arabic_only": True}), ("save_listing_copy", {})),
+			_final("Saved ✅"),
+		)
+		sent = chat_json.call_args.args[2]
+		self.assertEqual(sent, own)  # the member's English is the source, nothing else
+		name = frappe.db.get_value("Aqar WhatsApp Session", self.session.name, "open_property")
+		saved = frappe.db.get_value("Aqar Property", name, ["title_en", "description_en", "title_ar", "description_ar"])
+		self.assertEqual(saved, (own["titleEn"], own["descriptionEn"], translated["titleAr"], translated["descriptionAr"]))
+		shown = "\n".join(self._turn_replies())
+		self.assertIn("كلماتي عن الشقة.", shown)
+		self.assertNotIn("*English title:*", shown)
+
+	def test_arabic_translation_is_not_saved_after_the_english_changed(self):
+		self.turn("flat", _calls(("save_property", {"facts": {**RENT, "city": "Doha", "titleEn": "Flat"}})), _final("Ok."))
+		self._patch("aqarpro.ai.gateway._chat_json", return_value=({"titleAr": "شقة"}, {}))
+		self.turn("arabic", _calls(("write_listing_copy", {"arabic_only": True})), _final("Here."))
+		self.turn(
+			"new title then save",
+			_calls(("save_property", {"facts": {"titleEn": "Sea-view flat"}}), ("save_listing_copy", {})),
+			_final("Changed."),
+		)
+		self.assertFalse(self._tool_results()[1]["ok"])
+		name = frappe.db.get_value("Aqar WhatsApp Session", self.session.name, "open_property")
+		self.assertFalse(frappe.db.get_value("Aqar Property", name, "title_ar"))
+
+	def test_overview_facts_are_saved_and_shown_on_the_card(self):
+		overview = {"parking": "Dedicated covered", "contractTerm": "Annual", "acType": "Central", "kitchen": "Open",
+			"commission": "None", "utilities": "Included", "buildingType": "Apartment building", "depositQar": 3100}
+		self.turn("details", _calls(("save_property", {"facts": {**RENT, **overview}})), _final("Saved."))
+		card = self._turn_replies()[0]
+		for text in ("Parking: Dedicated covered", "Contract: Annual", "AC: Central", "Kitchen: Open",
+			"Commission: None", "Kahramaa: Included", "Deposit: QAR 3,100"):
+			self.assertIn(text, card)
+		name = frappe.db.get_value("Aqar WhatsApp Session", self.session.name, "open_property")
+		self.assertEqual(frappe.db.get_value("Aqar Property", name, "ac_type"), "Central")
+		self.assertEqual(property_api.facts_snapshot(frappe.get_doc("Aqar Property", name))["parking"], "Dedicated covered")
+
+	def test_unknown_overview_value_is_a_tool_error(self):
+		self.turn("parking", _calls(("save_property", {"facts": {**RENT, "parking": "Valet"}})), _final("Which?"))
+		(result,) = self._tool_results()
+		self.assertFalse(result["ok"])
+		self.assertIn("parking", result["error"])
+
+	def test_title_over_140_characters_is_a_tool_error(self):
+		self.turn("t", _calls(("save_property", {"facts": {**RENT, "titleEn": "x" * 141}})), _final("Shorter?"))
+		self.assertFalse(self._tool_results()[0]["ok"])
+
+	def test_prompt_rules_for_arabic_overview_and_photos(self):
+		self.assertNotIn("plus English and Arabic titles", agent.SYSTEM_PROMPT)
+		self.assertIn("Arabic is optional", agent.SYSTEM_PROMPT)
+		self.assertIn("enhancing", agent.SYSTEM_PROMPT)
+		self.assertIn("Kahramaa", agent.SYSTEM_PROMPT)
+
+	def test_unverified_agency_is_told_in_context(self):
+		self.turn("hi", _final("Hello"))
+		self.assertIn('"agency_verified": false', self.chat.call_args.args[1][0]["content"])
+
 	def test_button_question_never_carries_the_automatic_tag(self):
 		ask = {"question": f"{agent.AUTOMATIC} Per month or per year?", "options": ["Per month", "Per year"]}
 		self.assertEqual(
@@ -624,10 +706,11 @@ class TestAssistantAgent(AgentTestCase):
 	def test_chat_missing_drops_web_only_items(self):
 		missing = agent.chat_missing(frappe.get_doc("Aqar Property", self._draft(self.org, self.owner, RENT)))
 		self.assertIn("Permit number", missing)
-		self.assertNotIn("Human factual and bilingual review", missing)
+		self.assertNotIn("Human review", missing)
 		self.assertNotIn("Verified permit and advertiser approval", missing)
 
 	def test_canonical_missing_matches_preflight(self):
+		verify_org(self.org)
 		ready = frappe.get_doc("Aqar Property", ready_property(self.org))
 		self.assertEqual(canonical_missing(ready), [])
 		self.assertEqual(preflight(ready, "property-finder"), ["Connector setup missing"])
@@ -635,16 +718,14 @@ class TestAssistantAgent(AgentTestCase):
 		self.assertEqual(
 			preflight(bare, "property-finder"),
 			[
-				"English description",
-				"Arabic description",
 				"English property title",
-				"Arabic property title",
+				"English description",
 				"Valid asking price",
 				"Area and bathroom specifications",
 				"City and district",
 				"Location coordinates",
 				"Verified permit and advertiser approval",
-				"Human factual and bilingual review",
+				"Human review",
 				"At least three categorized media assets",
 				"Floor plan",
 				"Connector setup missing",

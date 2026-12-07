@@ -44,6 +44,29 @@ def generate_listing_copy(property_name: str, expected_revision: int | None = No
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+@org_command("property.edit", org_from=_prop_org)
+def translate_listing_copy(property_name: str, expected_revision: int | None = None):
+	"""Proposal: Arabic title/description translated from the saved English. Saved only via property.revise."""
+	ctx = current()
+	doc = frappe.get_doc("Aqar Property", property_name)
+	if expected_revision is not None and cint(expected_revision) != cint(doc.revision):
+		errors.conflict(_("Property changed. Reload the current revision."))
+	if not (doc.title_en or "").strip() and not (doc.description_en or "").strip():
+		errors.validation(_("Add the English title or description first; the Arabic is translated from it."))
+	result, provider = gateway.run(doc.organization, ctx.user, "listing-copy", doc, lambda p: gateway.translate_copy(p, doc))
+	ctx.audit("ai-listing-translation-proposed", "Aqar Property", doc.name, cint(doc.revision), note=f"provider={provider.kind}")
+	return {
+		"propertyId": doc.name,
+		"propertyRevision": cint(doc.revision),
+		"provider": provider.kind,
+		"model": provider.model,
+		"proposal": result,
+		"references": gateway.references(doc, ["titleEn", "descriptionEn"]),
+		"credits": credit_summary(doc.organization),
+	}
+
+
 def credit_summary(organization: str) -> dict:
 	plan = get_plan_for_org(organization)
 	return {"used": usage(organization)["credits"], "limit": limit(plan.monthly_ai_credits)}

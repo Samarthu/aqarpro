@@ -122,7 +122,42 @@ def organization_dto(org) -> dict:
 		"plan": code or "starter",
 		"status": ORG_STATUS_TO_DTO.get(org.get("custom_org_status") or "onboarding", "onboarding"),
 		"verification": VERIFICATION_TO_DTO.get(org.get("custom_verification_status") or "verification-pending"),
+		"kyc": kyc_dto(org.name),
 		"settings": {**DEFAULT_SETTINGS, **loads(org.get("custom_settings"), {})},
+	}
+
+
+KYC_FIELDS = ("cr_number", "computer_card_number", "trade_license_number", "cr_document", "computer_card_document", "trade_license_document")
+
+
+def kyc_dto(organization: str) -> dict | None:
+	"""The agency's latest verification submission (documents stay private files of the organization)."""
+	row = frappe.db.get_value(
+		"Aqar Verification",
+		{"organization": organization, "kind": "Organization"},
+		["status", "notes", "creation", "reviewed_at", *KYC_FIELDS],
+		as_dict=True,
+		order_by="creation desc",
+	)
+	if not row:
+		return None
+
+	def document(url):
+		return {"url": url, "name": url.rsplit("/", 1)[-1]} if url else None
+
+	return {
+		"status": row.status,
+		"note": row.notes or "",
+		"submittedAt": iso(row.creation),
+		"reviewedAt": iso(row.reviewed_at),
+		"crNumber": row.cr_number or "",
+		"computerCardNumber": row.computer_card_number or "",
+		"tradeLicenseNumber": row.trade_license_number or "",
+		"documents": {
+			"cr": document(row.cr_document),
+			"computerCard": document(row.computer_card_document),
+			"tradeLicense": document(row.trade_license_document),
+		},
 	}
 
 
@@ -233,6 +268,16 @@ def organization_repository(user: str, organizations: list[str], active: str | N
 
 RENTAL_TO_DTO = {"Monthly": "month", "Yearly": "year"}
 RENTAL_FROM_DTO = {"month": "Monthly", "year": "Yearly"}
+# Listing overview facts (DTO key -> Aqar Property Select field, allowed values). Optional; "" clears.
+OVERVIEW = {
+	"parking": ("parking", ("None", "Street", "Shared", "Dedicated covered", "Dedicated open")),
+	"contractTerm": ("contract_term", ("Monthly", "6 months", "Annual", "Flexible")),
+	"acType": ("ac_type", ("Central", "Split", "Window", "None")),
+	"kitchen": ("kitchen", ("Open", "Closed")),
+	"commission": ("commission", ("None", "Half month", "One month", "2%", "Other")),
+	"utilities": ("utilities", ("Included", "Not included", "Capped")),
+	"buildingType": ("building_type", ("Apartment building", "Tower", "Compound", "Villa", "Standalone")),
+}
 
 
 def media_url(row) -> str | None:
@@ -265,6 +310,7 @@ def property_dto(doc, *, history: bool = True, publications: bool = True) -> dic
 		"amenities": [row.amenity_name for row in doc.amenities or [] if row.amenity_name],
 		"rentalFrequency": RENTAL_TO_DTO.get(doc.rental_period, "month"),
 		"furnishing": doc.furnishing or "Unspecified",
+		**{key: doc.get(field) or "" for key, (field, _values) in OVERVIEW.items()},
 	}
 	media = []
 	for i, row in enumerate(sorted(doc.media or [], key=lambda r: cint(r.sort_order))):

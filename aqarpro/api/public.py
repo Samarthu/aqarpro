@@ -42,6 +42,7 @@ def _snapshots(filters: dict, limit: int) -> list[dict]:
 	)
 	seen, out = set(), []
 	suspended = set(frappe.get_all("CRM Organization", filters={"custom_org_status": "suspended"}, pluck="name", ignore_permissions=True))
+	suspended |= set(frappe.get_all("CRM Organization", filters={"custom_verification_status": "rejected"}, pluck="name", ignore_permissions=True))
 	for j in jobs:
 		if j.property in seen or not j.payload_snapshot or j.organization in suspended:
 			continue

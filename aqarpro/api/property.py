@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
-from aqarpro.serializers import RENTAL_FROM_DTO, property_dto
+from aqarpro.serializers import OVERVIEW, RENTAL_FROM_DTO, property_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, lock_row, org_command, org_read
 from aqarpro.utils.tenant import assert_org_access, get_user_organizations
@@ -21,7 +21,7 @@ from aqarpro.utils.tenant import assert_org_access, get_user_organizations
 ROOMS = ("Living room", "Bedroom", "Bathroom", "Kitchen", "Exterior", "Floor plan", "Other")
 SOURCE_KINDS = ("manual", "text", "document", "voice", "sample")
 MAX_MEDIA = 60
-FACT_LIMITS = {"titleEn": 200, "titleAr": 200, "descriptionEn": 12000, "descriptionAr": 12000, "propertyType": 60,
+FACT_LIMITS = {"titleEn": 140, "titleAr": 140, "descriptionEn": 12000, "descriptionAr": 12000, "propertyType": 60,
 	"city": 100, "district": 100, "permit": 100, "furnishing": 60, "latitude": 30, "longitude": 30}
 
 
@@ -76,6 +76,11 @@ def apply_facts(doc, facts: dict) -> None:
 		doc.rental_period = RENTAL_FROM_DTO[facts["rentalFrequency"]]
 	if "ownerApproved" in facts:
 		doc.owner_approved = 1 if facts["ownerApproved"] else 0
+	for key, (field, values) in OVERVIEW.items():
+		if key in facts:
+			if facts[key] not in ("", None, *values):
+				errors.validation(_("{0} must be one of: {1}.").format(key, ", ".join(values)))
+			doc.set(field, facts[key] or None)
 	if "amenities" in facts:
 		amenities = facts["amenities"]
 		if not isinstance(amenities, list) or len(amenities) > 100 or not all(isinstance(a, str) and len(a) <= 140 for a in amenities):

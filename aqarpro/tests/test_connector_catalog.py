@@ -8,7 +8,7 @@ from aqarpro.api import campaigns, property as prop_api
 from aqarpro.api.ai import generate_listing_copy
 from aqarpro.api.connectors import get_connector_catalog
 from aqarpro.api.workspace import bootstrap
-from aqarpro.tests.factory import make_org, prepare, ready_property
+from aqarpro.tests.factory import make_org, prepare, ready_property, verify_org
 from aqarpro.utils.errors import AqarCapacityError
 
 
@@ -24,6 +24,7 @@ def campaign_input(pid):
 class TestCatalogCampaignsAI(IntegrationTestCase):
 	def setUp(self):
 		self.org, self.owner = make_org("pro", organization_type="broker")
+		verify_org(self.org)
 		self.pid = ready_property(self.org)
 		patcher = patch("aqarpro.ai.gateway.platform_provider", return_value=Provider("template"))
 		patcher.start()

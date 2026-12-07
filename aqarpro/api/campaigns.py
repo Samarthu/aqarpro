@@ -35,6 +35,8 @@ from aqarpro.utils import errors
 from aqarpro.utils.command import current, lock_row, org_command, org_read
 from aqarpro.utils.quotas import get_plan_for_org, plan_code
 from aqarpro.utils.rbac import can, is_platform_admin
+from aqarpro.utils.verification import is_verified
+from aqarpro.utils.verification import message as verification_message
 
 BUDGET_CAPS = {"starter": 500, "pro": 5000, "agency": 25000}
 OBJECTIVES = ("enquiries", "awareness", "conversations")
@@ -115,17 +117,19 @@ def blockers(c: dict, p, organization: str, code: str) -> list[str]:
 		out.append("Property revision changed. Save a refreshed draft.")
 	if p.lifecycle == "archived":
 		out.append("Archived property cannot be marketed.")
+	if not is_verified(organization):
+		out.append(verification_message())
 	if not p.facts_reviewed or not p.copy_reviewed or p.lifecycle != "reviewed":
-		out.append("Canonical facts and bilingual property copy need human review.")
+		out.append("Mark the property ready to publish first.")
 	if not (p.moj_permit_number or "").strip() or not p.owner_approved:
-		out.append("Missing licensing or advertiser authorization information.")
-	if not (p.title_en or "").strip() or not (p.title_ar or "").strip() or flt(p.price) <= 0 or flt(p.area_sqm) <= 0 or not p.city or not p.district:
-		out.append("Canonical property facts are incomplete.")
-	if not all((i.get(k) or "").strip() for k in ("headlineEn", "headlineAr", "copyEn", "copyAr")):
-		out.append("Prepare headlines and advertisement copy in both languages.")
+		out.append("Add the permit number and confirm the owner authorized the advert.")
+	if not (p.title_en or "").strip() or flt(p.price) <= 0 or flt(p.area_sqm) <= 0 or not p.city or not p.district:
+		out.append("Add the property title, price, area, city and district.")
+	if not all((i.get(k) or "").strip() for k in ("headlineEn", "copyEn")):
+		out.append("Write the ad headline and text (English; Arabic is optional).")
 	usable = {r.media_id or r.name for r in p.media or [] if r.kind == "image" and r.availability == "uploaded" and r.image}
 	if not i["assetIds"] or any(x not in usable for x in i["assetIds"]):
-		out.append("Select uploaded image creative; metadata-only media cannot be used.")
+		out.append("Choose at least one uploaded photo for the ad.")
 	facts = [flt(p.price), flt(p.area_sqm), cint(p.bedrooms), cint(p.bathrooms), flt(p.deposit), cint(p.cheques)]
 	if any(n not in facts for n in _numbers(" ".join([i["copyEn"], i["copyAr"]]))):
 		out.append("Advertisement contains numeric claims not found in canonical price, area, bedrooms, bathrooms or payment facts. Review the copy.")
@@ -136,11 +140,9 @@ def blockers(c: dict, p, organization: str, code: str) -> list[str]:
 	if flt(i["mediaBudget"]) + flt(i["serviceFee"]) > BUDGET_CAPS[code]:
 		out.append(f"Proposed total exceeds the {code} plan cap of QAR {BUDGET_CAPS[code]}.")
 	if code == "starter" and i["channel"] == "meta-catalog":
-		out.append("Meta catalogue is excluded from the Starter plan.")
-	for key, message in (("housing", "Record a housing-category review."), ("factual", "A human must compare both languages against canonical facts."),
-		("rights", "Record a creative rights review."), ("providerLimitations", "Acknowledge pending legal/provider review and unsupported capabilities.")):
-		if not i["checklist"].get(key):
-			out.append(message)
+		out.append("Meta ads need the Pro or Agency plan.")
+	if not all(i["checklist"].get(key) for key in ("housing", "factual", "rights", "providerLimitations")):
+		out.append("Confirm the ad is accurate and you have the rights to its photos.")
 	return list(dict.fromkeys(out))
 
 
