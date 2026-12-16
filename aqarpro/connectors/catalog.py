@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Mapping between MaxPro frontend connector ids and backend connector types.
+"""Mapping between AqarPro frontend connector ids and backend connector types.
 
 Mirrors `connectorCatalog` in maxpro/apps/web/src/lib/gemini-product.ts.
 """
@@ -22,7 +22,6 @@ TYPE_TO_ID = {v: k for k, v in ID_TO_TYPE.items()}
 
 PORTAL_IDS = ("property-finder", "qatar-living", "bayut-dubizzle")  # entitlement: portal-quota
 OUTBOUND_IDS = ("property-finder", "qatar-living", "bayut-dubizzle", "meta-catalog")
-PRO_OR_AGENCY_IDS = ("meta-catalog",)
 CONFIRMATION_REQUIRED_IDS = ("bayut-dubizzle",)
 
 

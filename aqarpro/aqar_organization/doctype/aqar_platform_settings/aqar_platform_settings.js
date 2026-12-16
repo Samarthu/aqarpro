@@ -6,7 +6,7 @@ frappe.ui.form.on("Aqar Platform Settings", {
 		if (!frappe.user.has_role("System Manager")) return;
 		frm.add_custom_button(__("Load demo data"), () => {
 			const d = new frappe.ui.Dialog({
-				title: __("Load MaxPro demo data"),
+				title: __("Load AqarPro demo data"),
 				fields: [
 					{
 						fieldtype: "HTML",

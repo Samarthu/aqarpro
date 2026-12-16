@@ -23,7 +23,7 @@
    "fieldtype": "Link",
    "label": "Organization",
    "options": "CRM Organization",
-   "reqd": 1,
+   "description": "Empty for visitors of the public website.",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "search_index": 1
@@ -93,7 +93,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-12-16 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Marketing",
  "name": "Aqar AI Request Log",

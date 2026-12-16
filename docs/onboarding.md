@@ -5,7 +5,7 @@
 ## Quick Desk checklist
 
 1. Create **CRM Organization** (or user completes MaxPro `/register` wizard).
-2. Assign **Aqar Subscription** (Starter / Pro / Enterprise).
+2. Assign **Aqar Subscription** (owners: Starter; agencies: an Agency plan, see [plans.md](plans.md)).
 3. **User Permission** per desk user for their org only.
 4. Set **User.custom_default_crm_organization** for API default.
 5. **Assignment Rule** on **CRM Lead** matching `custom_organization`.

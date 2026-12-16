@@ -88,37 +88,36 @@ flowchart LR
 | Organisation | Agency, developer, property manager | **Wizard** |
 | Internal staff | Moderator, admin | **Admin-created only** (no public register) |
 
-**Launch rules:** **Broker** may self-register (extra verification expected). Qatar lock optional via `aqarpro_launch_country=QA`.
+**Launch rules:** independent **brokers** cannot join; existing broker accounts keep working. Advertisers must be in Qatar unless `aqarpro_launch_country` is set to `""`.
 
 ### 2.2 Building blocks B1–B11
 
 | Block | Product today |
 |-------|----------------|
-| B1 Entry (`?next=`) | Register honours `next`; plan picked in wizard |
-| B2 Account type | Advertiser only + org subtype |
-| B3 Identity | Email + password (≥10 chars) |
-| B4 Verify contact | Verification email on signup (`security.verify_email`); `custom_email_verified` |
-| B5 Profile / locale | Name; site `en`/`ar` |
-| B6 Consent | **Aqar Consent** — terms, privacy (required); marketing, WhatsApp optional |
-| B7 Organisation | Name EN/AR, type, country; licence/CR on profile later |
-| B8 Verification | Upload + moderator **verified** / **rejected** |
-| B9 Plan | Starter trial default; Pro/Enterprise on signup or **billing.apply_plan_change** |
-| B10 Security | Password sign-in; 2FA not built |
+| B1 Entry (`?next=`) | `next` is kept through every step; the save pop-up never leaves the page |
+| B2 Account type | Seeker or advertiser, then owner / agency / developer / property manager. Skipped when the entry point decides |
+| B3 Identity | Mobile or email with a code; password optional (≥10 chars); Google and Apple hidden until keys exist |
+| B4 Verify contact | 6-digit code, 10 min, 5 tries, 60 s between codes. Advertisers confirm both contacts before publishing (mobile only where SMS works) |
+| B5 Profile / locale | Name; site `en`/`ar`; company name in Arabic at verification |
+| B6 Consent | **Aqar Consent** — terms, privacy (required); marketing, WhatsApp separate and never ticked; source page stored; STOP withdraws |
+| B7 Organisation | Company name at sign-up; the rest at verification |
+| B8 Verification | Company papers or QID + title deed; **verified** / **rejected** / **more information** |
+| B9 Plan | Owners start on Starter, agencies on Agency Starter; change with **billing.apply_plan_change** ([plans](plans.md)) |
+| B10 Security | Authenticator app + recovery codes, sign out other devices, lock-out. Staff enforcement: `aqarpro_require_staff_2fa` |
 | B11 Checklist | **Server-driven** Setup hub + dashboard “What’s next” |
 
-### 2.3 Registration wizard (Frappe mode)
+### 2.3 One sign-in and sign-up flow (Frappe mode)
 
-**Route:** `/[locale]/register` → `OnboardingWizard`
+**Routes:** `/[locale]/sign-in` and `/[locale]/register` → `AuthPage`; the same flow opens over a listing (`AuthDialog`).
 
 | Step | Content |
 |------|---------|
-| 1 | Advertiser vs seeker (seeker deferred) |
-| 2 | Agency / Landlord / Developer / Property manager |
-| 3 | Name, email, password |
-| 4 | Legal + optional comms consents |
-| 5 | Organisation EN/AR, country |
-| 6 | Plan: starter \| pro \| enterprise |
-| Done | `organizations.signup` → login → `/workspace/setup` |
+| 1 | Mobile or email |
+| 2 | 6-digit code (or password; then the app code when two-step is on) |
+| 3 | New people only: name, what brings you here, company name for companies, terms and two optional choices |
+| Done | Back to where they were, or `/workspace` for advertisers |
+
+`?as=seeker\|advertise\|landlord\|agency\|developer\|property-manager`, `?mobile=` and `?next=` prefill it. Server: `api/auth.py`. Account page: `/[locale]/account`, `api/account.py`. How to test: [42-sign-in-testing.md](../../../maxpro/docs/42-sign-in-testing.md).
 
 **Creates atomically:** `User`, `CRM Organization` (status onboarding), `Aqar Membership` (owner), `Aqar Subscription` (trial), lead routing row, consent rows.
 
@@ -129,7 +128,7 @@ flowchart LR
 | UI surface | Purpose |
 |------------|---------|
 | **`/workspace/setup`** | Primary hub: steps grouped **Account** (profile, consent, plan, team), **Trust** (verification + email status), **Go live** (property, WhatsApp, publish). One primary CTA (add first property when missing). |
-| **Dashboard** | `FrappeWhatsNext` card when setup or listing work remains; compact `FrappeGettingStarted` strip links to Setup. |
+| **Dashboard** | `FrappeWhatsNext` card when setup or listing work remains; it links to Setup. |
 | **Property editor** | Sidebar **Publishing preflight** — client mirror while dirty; server `get_preflight` after each save. Permit field prominent for portals. |
 | **Publish** | Banner when org not verified: portals wait on verification; editor link for blockers. |
 
@@ -152,21 +151,22 @@ Dismiss: `onboarding.dismiss_checklist`. Legacy `/workspace?onboarding=1` redire
 
 | ID | Summary | Built? |
 |----|---------|--------|
-| REG-01 | Guest enquiry | Partial — webhooks, CRM, WA menu |
-| REG-02–05 | Seeker signup / gated actions | No |
-| REG-06 | WA account claim | No (S2) |
-| REG-07 | Owner lists | Partial — landlord path |
-| REG-08 | Seeker → advertiser | No |
-| REG-09 | Broker signup | Blocked public |
+| REG-01 | Guest enquiry | Yes |
+| REG-02, 03, 05 | Seeker signup / gated actions | Yes |
+| REG-04 | Google / Apple | Built, hidden until keys exist; not tried with the real providers |
+| REG-06 | WA account claim | Yes, by link or the same number |
+| REG-07 | Owner lists | Yes |
+| REG-08 | Seeker → advertiser | Yes |
+| REG-09 | Broker signup | Closed at launch |
 | REG-10 | Agency self-serve | Yes |
 | REG-11 | Team invite | Yes |
 | REG-12 | Join request | No (S2) |
 | REG-14–15 | Developer / PM org | Yes |
 | REG-16–17 | Enterprise / pilot | Manual admin |
-| REG-18 | Staff account | Frappe + platform admin role |
+| REG-18 | Staff account | Admin-created; two-step can be enforced |
 | REG-19 | Pay / trial | Trial + manual plan; no hosted checkout |
-| REG-20 | Verification lifecycle | Approve/reject; expiry automation no |
-| REG-21 | Sign-in / recovery | Password only |
+| REG-20 | Verification lifecycle | Approve, reject, more information; expiry reminders no |
+| REG-21 | Sign-in / recovery | Yes |
 | REG-22 | Delete / export | No (S2) |
 
 ### 2.6 Team join (REG-11)
@@ -283,7 +283,8 @@ Connector definitions and setup playbooks: `aqarpro/connectors/registry.py`.
 | `session.logout`, `session.select_organization` | |
 | `onboarding.get_launch_config` | Guest; launch country |
 | `onboarding.get_checklist`, `onboarding.dismiss_checklist` | |
-| `organizations.signup` | Guest; consents + plan_code |
+| `auth.options`, `auth.start`, `auth.verify`, `auth.password_login`, `auth.second_step`, `auth.resume`, `auth.complete` | Guest; one flow for sign-in and sign-up |
+| `auth.become_advertiser`, `account.*` | Signed in |
 | `organizations.create_organization` | Extra org while signed in |
 | `organizations.update_profile`, `update_branding`, `update_settings` | Revision-checked |
 | `organizations.submit_verification` | Evidence file |
@@ -382,7 +383,7 @@ On `CRM Lead` after insert → `integrations/whatsapp.py`:
 
 1. Agent alert (transactional) to `lead_owner` mobile if configured  
 2. Buyer **template** only if `custom_reply_allowed`  
-3. Else **Aqar WhatsApp Session** → `awaiting_consent` for inbound YES  
+3. Else **Aqar WhatsApp Enquiry Session** → `awaiting_consent` for inbound YES  
 
 Requires active **Aqar Connector Config** → WhatsApp Business → `whatsapp_account`.
 
@@ -399,7 +400,9 @@ Requires active **Aqar Connector Config** → WhatsApp Business → `whatsapp_ac
 | 3 / agent | Notify fallback agent |
 | default | Menu text |
 
-**Not built:** LLM assistant ([maxpro/docs/41-whatsapp-ai-assistant.md](../../maxpro/docs/41-whatsapp-ai-assistant.md)), REG-06 signup link in chat.
+**Not built:** LLM assistant ([maxpro/docs/41-whatsapp-ai-assistant.md](../../maxpro/docs/41-whatsapp-ai-assistant.md)).
+
+**On the website:** AqarPro AI answers members and visitors, makes drafts and proposes text and replies (`api/assistant.py`, `assistant/web.py`; [design](../../maxpro/openspec/changes/0027-web-assistant/design.md)). It uses the AI key in Aqar Platform Settings. Without one, only the suggested questions work.
 
 ### 8.4 Web and CRM intake (REG-01)
 
@@ -446,7 +449,7 @@ Scheduled: `connectors.dispatcher.run_scheduled_connector_sync` (hourly).
 
 ## 11. Billing, plans, and quotas
 
-**Plans:** Starter / Pro / Enterprise (`Aqar Subscription Plan.plan_code`).
+**Plans:** see [plans.md](plans.md) (`Aqar Subscription Plan.plan_code`).
 
 **Enforcement (`utils/quotas.py`):** active listings, portal connectors, seats, AI credits, campaign credits.
 
@@ -470,7 +473,7 @@ Scheduled: `connectors.dispatcher.run_scheduled_connector_sync` (hourly).
 |----------|------------|
 | Org directory / suspend | `admin.list_organizations`, `set_organization_status` |
 | Plan terms | `admin.configure_plan` |
-| Business verification | `admin.decide_verification` |
+| Business verification | `admin.decide_verification`: `/workspace/admin`, or **Approve / Ask for more / Reject** on the *Aqar Verification* record in the desk |
 | Listing moderation | `admin.review_property` + `Aqar Verification` on properties |
 | Maintenance | `admin.set_operations` → blocks mutations |
 | Audit | `Aqar Audit Event`, `admin.audit_log` |

@@ -6,11 +6,13 @@
  "field_order": [
   "user",
   "phone",
+  "email",
   "organization",
   "purpose",
   "granted",
   "policy_version",
   "source",
+  "source_page",
   "captured_at"
  ],
  "fields": [
@@ -25,6 +27,13 @@
    "fieldname": "phone",
    "fieldtype": "Data",
    "label": "Phone",
+   "search_index": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "description": "Set when the person left only an email and has no account yet.",
    "search_index": 1
   },
   {
@@ -60,8 +69,14 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Source",
-   "options": "signup\nwhatsapp\ncrm",
+   "options": "signup\nwhatsapp\ncrm\naccount\nenquiry",
    "reqd": 1
+  },
+  {
+   "fieldname": "source_page",
+   "fieldtype": "Data",
+   "label": "Source page",
+   "description": "Page or chat where the choice was made."
   },
   {
    "fieldname": "captured_at",
@@ -72,7 +87,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-15 12:00:00.000000",
+ "modified": "2026-12-16 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Organization",
  "name": "Aqar Consent",

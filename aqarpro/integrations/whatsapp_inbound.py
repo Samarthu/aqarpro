@@ -248,12 +248,12 @@ def _handoff_agent(organization: str, phone: str, doc):
 
 
 def _get_session(organization: str, phone: str):
-	name = frappe.db.get_value("Aqar WhatsApp Session", {"organization": organization, "phone": phone})
-	return frappe.get_doc("Aqar WhatsApp Session", name) if name else None
+	name = frappe.db.get_value("Aqar WhatsApp Enquiry Session", {"organization": organization, "phone": phone})
+	return frappe.get_doc("Aqar WhatsApp Enquiry Session", name) if name else None
 
 
 def _upsert_session(organization: str, phone: str, state: str, lead: str | None = None):
-	existing = frappe.db.get_value("Aqar WhatsApp Session", {"organization": organization, "phone": phone})
+	existing = frappe.db.get_value("Aqar WhatsApp Enquiry Session", {"organization": organization, "phone": phone})
 	payload = {
 		"organization": organization,
 		"phone": phone,
@@ -262,11 +262,11 @@ def _upsert_session(organization: str, phone: str, state: str, lead: str | None 
 		"updated_at": now_datetime(),
 	}
 	if existing:
-		doc = frappe.get_doc("Aqar WhatsApp Session", existing)
+		doc = frappe.get_doc("Aqar WhatsApp Enquiry Session", existing)
 		doc.update(payload)
 		doc.save(ignore_permissions=True)
 	else:
-		frappe.get_doc({"doctype": "Aqar WhatsApp Session", **payload}).insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": "Aqar WhatsApp Enquiry Session", **payload}).insert(ignore_permissions=True)
 
 
 def _workspace_link() -> str:

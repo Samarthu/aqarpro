@@ -208,6 +208,76 @@
  },
  {
   "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_current_email",
+  "fieldtype": "Data",
+  "label": "Current email",
+  "insert_after": "custom_email_verification_key",
+  "read_only": 1,
+  "unique": 1,
+  "description": "Set when the person adds or changes their email. Frappe keeps the first address as the record name.",
+  "name": "User-custom_current_email"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_verified_mobile",
+  "fieldtype": "Data",
+  "label": "Verified mobile",
+  "insert_after": "custom_email_verification_key",
+  "unique": 1,
+  "read_only": 1,
+  "description": "E.164. Set only after a code sent to this number was entered; used to sign in.",
+  "name": "User-custom_verified_mobile"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_two_factor_enabled",
+  "fieldtype": "Check",
+  "default": "0",
+  "label": "Two-step sign-in",
+  "insert_after": "custom_verified_mobile",
+  "read_only": 1,
+  "name": "User-custom_two_factor_enabled"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_recovery_codes",
+  "fieldtype": "Small Text",
+  "label": "Recovery code hashes",
+  "insert_after": "custom_two_factor_enabled",
+  "hidden": 1,
+  "read_only": 1,
+  "name": "User-custom_recovery_codes"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_google_sub",
+  "fieldtype": "Data",
+  "label": "Google account id",
+  "insert_after": "custom_recovery_codes",
+  "hidden": 1,
+  "read_only": 1,
+  "unique": 1,
+  "name": "User-custom_google_sub"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_apple_sub",
+  "fieldtype": "Data",
+  "label": "Apple account id",
+  "insert_after": "custom_google_sub",
+  "hidden": 1,
+  "read_only": 1,
+  "unique": 1,
+  "name": "User-custom_apple_sub"
+ },
+ {
+  "doctype": "Custom Field",
   "dt": "CRM Organization",
   "fieldname": "custom_name_ar",
   "fieldtype": "Data",
@@ -241,7 +311,7 @@
   "fieldname": "custom_org_status",
   "fieldtype": "Select",
   "insert_after": "custom_business_name",
-  "label": "MaxPro Status",
+  "label": "AqarPro Status",
   "name": "CRM Organization-custom_org_status",
   "options": "onboarding\nactive\nsuspended",
   "default": "onboarding"
@@ -255,7 +325,9 @@
   "label": "Verification Status",
   "name": "CRM Organization-custom_verification_status",
   "options": "verification-pending\nsubmitted\nverified\nrejected",
-  "default": "verification-pending"
+  "default": "verification-pending",
+  "read_only": 1,
+  "description": "Changes when the company's papers are decided."
  },
  {
   "doctype": "Custom Field",
@@ -290,7 +362,7 @@
   "fieldname": "custom_settings",
   "fieldtype": "JSON",
   "insert_after": "custom_domain_preview",
-  "label": "MaxPro Settings",
+  "label": "AqarPro Settings",
   "name": "CRM Organization-custom_settings"
  },
  {
@@ -299,7 +371,7 @@
   "fieldname": "custom_revision",
   "fieldtype": "Int",
   "insert_after": "custom_settings",
-  "label": "MaxPro Revision",
+  "label": "AqarPro Revision",
   "name": "CRM Organization-custom_revision",
   "default": "1",
   "read_only": 1
@@ -310,7 +382,7 @@
   "fieldname": "custom_stage",
   "fieldtype": "Select",
   "insert_after": "custom_utm_campaign",
-  "label": "MaxPro Stage",
+  "label": "AqarPro Stage",
   "name": "CRM Lead-custom_stage",
   "options": "New\nContacted\nQualified\nViewing\nWon\nLost",
   "default": "New"
@@ -418,5 +490,17 @@
   "insert_after": "custom_attribution",
   "label": "First Response Due",
   "name": "CRM Lead-custom_first_response_due"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "WA Message",
+  "fieldname": "custom_ai_reply",
+  "fieldtype": "Check",
+  "default": "0",
+  "insert_after": "reference_docname",
+  "label": "AI Reply",
+  "description": "Written by the AqarPro assistant's AI model, not sent automatically by AqarPro.",
+  "read_only": 1,
+  "name": "WA Message-custom_ai_reply"
  }
 ]

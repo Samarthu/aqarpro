@@ -9,12 +9,14 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from aqarpro.utils import identity, one_time_code
 from aqarpro.utils.capabilities import organization_capabilities, org_dto_type
 from aqarpro.utils.command import org_read
 from aqarpro.utils.consent import launch_country, latest_consent
 
 
 CHECKLIST_STEP_LINKS = {
+	"contacts": "/account",
 	"profile": "/workspace/organization",
 	"consent": "/workspace/organization",
 	"plan": "/workspace/billing",
@@ -51,7 +53,12 @@ def build_checklist(organization: str, user: str) -> dict:
 		frappe.db.exists("Aqar Syndication Log", {"organization": organization})
 	) or bool(frappe.db.exists("Aqar Property", {"organization": organization, "status": "Published"}))
 
+	contact = frappe.db.get_value("User", user, ["custom_email_verified", "custom_verified_mobile"], as_dict=True)
+	contacts_done = bool(contact.custom_email_verified and identity.real_email(user)) and bool(
+		contact.custom_verified_mobile or not one_time_code.mobile_available()
+	)
 	steps = [
+		_step("contacts", _("Confirm your email and mobile"), contacts_done, CHECKLIST_STEP_LINKS["contacts"]),
 		_step("profile", _("Complete organization profile"), profile_done, CHECKLIST_STEP_LINKS["profile"]),
 		_step("consent", _("Legal consents on file"), consent_done, CHECKLIST_STEP_LINKS["consent"]),
 		_step("plan", _("Subscription plan"), plan_done, CHECKLIST_STEP_LINKS["plan"]),
