@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Generic organization-scoped desk permissions for MaxPro DocTypes.
+"""Generic organization-scoped desk permissions for AqarPro DocTypes.
 
 Hooks reference `aqarpro.permissions.org_scoped.<slug>_pqc` / `<slug>_has_permission`.
 """
@@ -42,7 +42,7 @@ for _slug, _doctype in ORG_SCOPED.items():
 
 
 def crm_lead_pqc(user=None, doctype=None, **kwargs):
-	"""Leads created by MaxPro carry custom_organization; legacy/manual CRM leads without it stay visible to CRM roles."""
+	"""Leads created by AqarPro carry custom_organization; legacy/manual CRM leads without it stay visible to CRM roles."""
 	user = user
 	if tenant.is_privileged_user(user):
 		return ""

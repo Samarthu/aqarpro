@@ -20,11 +20,14 @@ import frappe
 from frappe import _
 from frappe.utils import add_months, getdate, now_datetime, today
 
-from aqarpro.connectors.catalog import PORTAL_IDS, PRO_OR_AGENCY_IDS, TYPE_TO_ID, to_type
+from aqarpro.connectors.catalog import PORTAL_IDS, TYPE_TO_ID, to_type
 from aqarpro.utils import errors
 
 ACTIVE_JOB_STATUSES = ("queued", "in-feed", "accepted", "retry-wait")
 DEFAULT_PLAN_CODE = "starter"
+# The plan a new company starts its trial on, and the family it can choose from later (AQP-UJ-001 3.2, REG-19).
+FIRST_PLAN = {"Owner": "starter", "Agency": "agency-starter", "Freelancer": "freelancer-starter"}
+CONTRACT_PLANS = frozenset({"enterprise"})  # agreed with AqarPro, never self-service (REG-16)
 
 
 def lock_subscription(organization: str) -> frappe._dict:
@@ -64,12 +67,36 @@ def limit(value) -> int | None:
 
 def plan_terms(plan_doc) -> dict:
 	return {
-		"monthlyQar": int(plan_doc.monthly_price_qar or 0) or None,
+		"monthlyQar": int(plan_doc.monthly_price_qar or 0),
 		"listingLimit": limit(plan_doc.max_active_listings),
 		"connectorLimit": limit(plan_doc.max_connectors),
 		"aiCredits": limit(plan_doc.monthly_ai_credits),
 		"seats": limit(plan_doc.max_team_seats),
 	}
+
+
+def plan_audience(organization_type: str) -> str:
+	return {"landlord": "Owner", "broker": "Freelancer"}.get(organization_type, "Agency")
+
+
+def plan_dto(plan_doc) -> dict:
+	return {
+		"id": plan_code(plan_doc),
+		"label": plan_doc.plan_name,
+		"audience": plan_doc.audience,
+		"priceFrom": bool(plan_doc.price_from),
+		"onWebsite": bool(plan_doc.on_website),
+		"selfService": plan_code(plan_doc) not in CONTRACT_PLANS,
+		"meta": "meta-catalog" in allowed_connector_ids(plan_doc),
+		**plan_terms(plan_doc),
+	}
+
+
+def plan_docs(**filters) -> list:
+	names = frappe.get_all("Aqar Subscription Plan", filters={"plan_code": ("is", "set"), **filters}, pluck="name", ignore_permissions=True)
+	order = {"Owner": 0, "Agency": 1, "Freelancer": 2}
+	docs = [frappe.get_cached_doc("Aqar Subscription Plan", n) for n in names]
+	return sorted(docs, key=lambda d: (order.get(d.audience, 9), d.monthly_price_qar or 0))
 
 
 def allowed_connector_ids(plan_doc) -> set[str]:
@@ -116,8 +143,6 @@ def plan_blockers(organization: str, plan_doc) -> list[str]:
 
 def check_connector_allowed(organization: str, connector_id: str) -> None:
 	plan = get_plan_for_org(organization)
-	if connector_id in PRO_OR_AGENCY_IDS and plan_code(plan) == "starter":
-		errors.capacity(_("Starter does not include the Meta catalogue entitlement."))
 	if connector_id not in allowed_connector_ids(plan):
 		errors.capacity(_("{0} is not included in your subscription plan.").format(to_type(connector_id)))
 
@@ -174,7 +199,7 @@ def reserve_seat(organization: str) -> None:
 		return
 	seats = frappe.db.count("Aqar Membership", {"organization": organization, "status": ("!=", "Suspended")})
 	if seats >= cap:
-		errors.capacity(_("Seat quota reached ({0}/{1}). Suspend a membership or change the plan.").format(seats, cap))
+		errors.capacity(_("No team seat is free ({0} of {1} in use). Choose a bigger plan or suspend a member.").format(seats, cap))
 
 
 def reserve_ai_credits(organization: str, credits: int = 1) -> None:
@@ -186,6 +211,27 @@ def reserve_ai_credits(organization: str, credits: int = 1) -> None:
 	if cap is not None and used + credits > cap:
 		errors.capacity(_("Monthly AI credit limit reached ({0}/{1}).").format(used, cap))
 	frappe.db.set_value("Aqar Subscription", sub.name, "ai_credits_used", used + credits, update_modified=False)
+
+
+def check_assistant_allowance(organization: str) -> None:
+	cap = limit(get_plan_for_org(organization).monthly_assistant_messages)
+	sub = frappe.db.get_value(
+		"Aqar Subscription",
+		{"organization": organization},
+		["assistant_messages_used", "current_period_end"],
+		as_dict=True,
+	)
+	period_over = sub.current_period_end and getdate(sub.current_period_end) < getdate(today())
+	used = 0 if period_over else int(sub.assistant_messages_used or 0)
+	if cap is not None and used >= cap:
+		errors.capacity(_("Monthly AI assistant limit reached ({0}/{1}).").format(used, cap))
+
+
+def count_assistant_turn(organization: str) -> None:
+	sub = lock_subscription(organization)
+	roll_period_if_needed(sub)
+	used = int(frappe.db.get_value("Aqar Subscription", sub.name, "assistant_messages_used") or 0)
+	frappe.db.set_value("Aqar Subscription", sub.name, "assistant_messages_used", used + 1, update_modified=False)
 
 
 def refund_ai_credits(organization: str, credits: int = 1) -> None:
@@ -200,7 +246,12 @@ def roll_period_if_needed(sub) -> None:
 		frappe.db.set_value(
 			"Aqar Subscription",
 			sub.name,
-			{"current_period_start": start, "current_period_end": add_months(start, 1), "ai_credits_used": 0},
+			{
+				"current_period_start": start,
+				"current_period_end": add_months(start, 1),
+				"ai_credits_used": 0,
+				"assistant_messages_used": 0,
+			},
 			update_modified=False,
 		)
 

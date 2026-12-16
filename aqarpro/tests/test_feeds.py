@@ -7,7 +7,7 @@ from frappe.utils.password import get_decrypted_password
 
 from aqarpro.api import feeds
 from aqarpro.api.publishing import approve_and_queue, cancel
-from aqarpro.tests.factory import make_org, prepare, ready_property
+from aqarpro.tests.factory import make_org, prepare, ready_property, verify_org
 
 
 class TestFeeds(IntegrationTestCase):
@@ -15,6 +15,7 @@ class TestFeeds(IntegrationTestCase):
 		self.org, self.owner = make_org("pro")
 		frappe.set_user(self.owner)
 		prepare(self.org, "property-finder")
+		verify_org(self.org)
 		self.pid = ready_property(self.org)
 		frappe.set_user(self.owner)
 
@@ -75,3 +76,13 @@ class TestFeeds(IntegrationTestCase):
 		approve_and_queue(name=self.pid, expected_revision=1, destinations=["property-finder"], approved=True)
 		csv = self._fetch(self._token("property-finder"), "csv").decode("utf-8-sig")
 		self.assertIn("'=HYPERLINK", csv)
+
+	def test_rejected_agency_leaves_feeds_and_public_pages(self):
+		from aqarpro.api import public
+
+		approve_and_queue(name=self.pid, expected_revision=1, destinations=["property-finder"], approved=True)
+		token = self._token("property-finder")
+		frappe.db.set_value("CRM Organization", self.org, "custom_verification_status", "rejected")
+		with self.assertRaises(frappe.PermissionError):
+			self._fetch(token)
+		self.assertNotIn(self.org, [p["organizationId"] for p in public.list_properties(limit=50)])

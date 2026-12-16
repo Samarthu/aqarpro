@@ -25,7 +25,9 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 
 from aqarpro.api.crm import intake_lead
-from aqarpro.utils.command import request_header
+from aqarpro.utils import identity
+from aqarpro.utils.command import request_header, retry_on_deadlock
+from aqarpro.utils.consent import record_consent
 
 REPLAY_WINDOW = 300
 
@@ -82,24 +84,34 @@ def _organization(body: dict) -> str:
 	return org
 
 
+def _tidy_phone(value) -> str | None:
+	"""One spelling per number, so a lead finds its person and repeats are noticed; unknown forms stay as sent."""
+	if not value:
+		return None
+	try:
+		return identity.clean_mobile(str(value))
+	except frappe.ValidationError:
+		return str(value)
+
+
 def _ingest(source: str, *, name, phone, email, event_id, campaign=None, message=None, source_at=None):
 	_verify_request()
 	body = _read_body()
 	org = _organization(body)
 	frappe.set_user("Administrator")
-	lead = intake_lead(
+	lead = retry_on_deadlock(lambda: intake_lead(
 		org,
 		source=source,
 		external_event_id=str(body.get(event_id) or body.get("id") or "") or None,
 		name=str(body.get(name) or body.get("name") or f"{source} enquiry")[:140],
 		email=body.get(email),
-		phone=body.get(phone),
+		phone=_tidy_phone(body.get(phone)),
 		property_name=body.get("property") or body.get("property_id"),
 		campaign=body.get(campaign) if campaign else None,
 		reply_allowed=bool(body.get("reply_opt_in") or body.get("consent")),
 		message=body.get(message) if message else body.get("message"),
 		source_at=body.get(source_at) if source_at else None,
-	)
+	))
 	return {"lead": lead}
 
 
@@ -124,5 +136,23 @@ def meta_lead_ads():
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=120, seconds=60)
 def direct_inquiry():
-	"""Website enquiry; the MaxPro Next.js server signs it (browser never holds the secret)."""
-	return _ingest("Direct Website", name="name", phone="phone", email="email", event_id="inquiry_id")
+	"""Website enquiry; the AqarPro Next.js server signs it (browser never holds the secret)."""
+	out = _ingest("Direct Website", name="name", phone="phone", email="email", event_id="inquiry_id")
+	_record_enquiry_marketing(_read_body())
+	return out
+
+
+def _record_enquiry_marketing(body: dict) -> None:
+	"""News from AqarPro is its own choice, apart from the enquiry (REG-01, B6). An unticked box records nothing."""
+	if body.get("marketing") is not True:
+		return
+	contact = {}
+	for key, clean in (("phone", identity.clean_mobile), ("email", identity.clean_email)):
+		try:
+			contact[key] = clean(str(body.get(key) or ""))
+		except frappe.ValidationError:
+			continue
+	if contact:
+		record_consent(
+			purpose="marketing", granted=True, source="enquiry", source_page=str(body.get("source_page") or ""), **contact
+		)

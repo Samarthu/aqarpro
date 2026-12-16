@@ -19,12 +19,13 @@ from frappe.utils import cint, flt, now_datetime
 
 from aqarpro.connectors.adapters import build_snapshot
 from aqarpro.connectors.catalog import CONFIRMATION_REQUIRED_IDS, OUTBOUND_IDS, PORTAL_IDS, mapping_version, to_type
-from aqarpro.utils.capabilities import organization_capabilities
 from aqarpro.utils.property_edits import permit_portal_issues
 from aqarpro.serializers import job_dto, property_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, lock_row, org_command, org_read
 from aqarpro.utils.quotas import ACTIVE_JOB_STATUSES, reserve_listing, reserve_portals
+from aqarpro.utils.verification import MISSING as VERIFICATION_MISSING, require_verified_contacts
+from aqarpro.utils.verification import is_verified, require_verified
 
 MAX_ATTEMPTS = 100
 
@@ -33,17 +34,13 @@ def _usable_media(doc):
 	return [r for r in doc.media or [] if r.availability == "uploaded" and r.image and r.processing_status != "failed"]
 
 
-def preflight(doc, destination: str) -> list[str]:
-	"""Server port of canonicalPreflight + destinationReadiness (canonical-property.ts, syndication-engine.ts)."""
+def canonical_missing(doc) -> list[str]:
+	"""What the property itself still lacks before any destination can take it (canonicalPreflight)."""
 	missing: list[str] = []
-	if not (doc.description_en or "").strip():
-		missing.append("English description")
-	if not (doc.description_ar or "").strip():
-		missing.append("Arabic description")
 	if not (doc.title_en or "").strip():
 		missing.append("English property title")
-	if not (doc.title_ar or "").strip():
-		missing.append("Arabic property title")
+	if not (doc.description_en or "").strip():
+		missing.append("English description")
 	if flt(doc.price) <= 0:
 		missing.append("Valid asking price")
 	if flt(doc.area_sqm) <= 0 or cint(doc.bathrooms) < 1:
@@ -58,20 +55,27 @@ def preflight(doc, destination: str) -> list[str]:
 			raise ValueError
 	except ValueError:
 		missing.append("Location coordinates")
-	if destination in PORTAL_IDS:
-		missing.extend(permit_portal_issues(doc, destination))
-	if not doc.owner_approved:
-		missing.append("Advertiser / owner approval")
-	if not doc.ready_to_publish and not (doc.facts_reviewed and doc.copy_reviewed):
-		missing.append("Ready to publish review")
+	if not (doc.moj_permit_number or "").strip() or not doc.owner_approved:
+		missing.append("Verified permit and advertiser approval")
+	if not doc.facts_reviewed or not doc.copy_reviewed:
+		missing.append("Human review")
 	media = _usable_media(doc)
 	if len([r for r in media if r.kind == "image" and r.room not in ("Floor plan", "Other")]) < 3:
 		missing.append("At least three categorized media assets")
-	floor_plan = any(r.kind == "floor-plan" for r in media)
+	return missing
+
+
+def preflight(doc, destination: str) -> list[str]:
+	"""Server port of canonicalPreflight + destinationReadiness (canonical-property.ts, syndication-engine.ts)."""
+	missing = canonical_missing(doc)
+	missing.extend(permit_portal_issues(doc, destination))
+	floor_plan = any(r.kind == "floor-plan" for r in _usable_media(doc))
 	if destination in ("property-finder", "meta-catalog") and not floor_plan:
 		missing.append("Floor plan")
 	if doc.lifecycle == "archived":
 		missing.append("Archived property")
+	if not is_verified(doc.organization):
+		missing.append(VERIFICATION_MISSING)
 
 	config = frappe.db.get_value(
 		"Aqar Connector Config",
@@ -147,7 +151,8 @@ def approve_and_queue(name: str, expected_revision: int, destinations: str | lis
 		errors.validation(_("Review and approve the current property, destinations and setup first."))
 	lock_row("Aqar Property", name)
 	doc = frappe.get_doc("Aqar Property", name)
-	verified = organization_capabilities(doc.organization)["canPublishPortals"]
+	require_verified(doc.organization)
+	require_verified_contacts(ctx.user)
 	if cint(expected_revision) != cint(doc.revision):
 		errors.conflict(_("Property changed. Review the current revision again."))
 
@@ -156,8 +161,7 @@ def approve_and_queue(name: str, expected_revision: int, destinations: str | lis
 	ready = [d for d, missing in plans.items() if not missing]
 	if ready:
 		reserve_listing(doc.organization, doc.name)
-		if verified:
-			reserve_portals(doc.organization, [d for d in ready if d in PORTAL_IDS])
+		reserve_portals(doc.organization, [d for d in ready if d in PORTAL_IDS])
 
 	for destination, missing in plans.items():
 		key = f"{doc.organization}|{doc.name}|{destination}|r{doc.revision}"
@@ -175,13 +179,7 @@ def approve_and_queue(name: str, expected_revision: int, destinations: str | lis
 			old_job.status = "withdrawn"
 			_attempt(old_job, "withdraw", "withdrawn", [], f"Superseded by revision {doc.revision}")
 			old_job.save(ignore_permissions=True)
-		waiting_verification = not verified and destination in OUTBOUND_IDS
-		if waiting_verification and not missing:
-			status = "pending_verification"
-		elif missing:
-			status = "blocked"
-		else:
-			status = "queued"
+		status = "blocked" if missing else "queued"
 		job = frappe.get_doc(
 			{
 				"doctype": "Aqar Publishing Job",
@@ -220,6 +218,7 @@ def retry(job_id: str, expected_revision: int, approved: bool = False):
 	lock_row("Aqar Publishing Job", job_id)
 	job = frappe.get_doc("Aqar Publishing Job", job_id)
 	doc = frappe.get_doc("Aqar Property", job.property)
+	require_verified(doc.organization)
 	if cint(expected_revision) != cint(doc.revision):
 		errors.conflict(_("Property changed. Review the current revision again."))
 	if job.status in ACTIVE_JOB_STATUSES and cint(job.property_revision) == cint(doc.revision):
@@ -227,18 +226,12 @@ def retry(job_id: str, expected_revision: int, approved: bool = False):
 	if len(job.attempts or []) >= MAX_ATTEMPTS:
 		errors.capacity(_("This job reached its attempt limit. Start a new publication."))
 	missing = preflight(doc, job.destination)
-	verified = organization_capabilities(doc.organization)["canPublishPortals"]
-	if not missing and verified:
+	if not missing:
 		reserve_listing(doc.organization, doc.name)
 		reserve_portals(doc.organization, [job.destination] if job.destination in PORTAL_IDS else [])
 	job.property_revision = doc.revision
 	job.mapping_version = mapping_version(job.destination)
-	if missing:
-		job.status = "blocked"
-	elif not verified and job.destination in OUTBOUND_IDS:
-		job.status = "pending_verification"
-	else:
-		job.status = "queued"
+	job.status = "blocked" if missing else "queued"
 	job.missing = json.dumps(missing)
 	job.payload_snapshot = None if missing else json.dumps(build_snapshot(doc, job.destination), default=str)
 	job.first_fetched_at = None
@@ -318,7 +311,10 @@ def list_jobs(organization: str, limit: int = 500):
 
 
 def activate_pending_portal_jobs(organization: str) -> int:
-	"""When an organization is verified, move pending_verification jobs to queued or blocked."""
+	"""When an organization is verified, move pending_verification jobs to queued or blocked.
+
+	New jobs are refused until the organization is verified (AQP-UJ-001 REG-10 step 8), so this only
+	concerns rows queued by earlier versions."""
 	activated = 0
 	for name in frappe.get_all(
 		"Aqar Publishing Job",

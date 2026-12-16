@@ -14,11 +14,12 @@ from aqarpro.utils import errors
 POLICY_VERSION = "2026-01"
 REQUIRED_SIGNUP = frozenset({"terms", "privacy"})
 VALID_PURPOSES = frozenset({"terms", "privacy", "marketing", "whatsapp_contact"})
-VALID_SOURCES = frozenset({"signup", "whatsapp", "crm"})
+VALID_SOURCES = frozenset({"signup", "whatsapp", "crm", "account", "enquiry"})
 
 
 def launch_country() -> str | None:
-	return frappe.conf.get("aqarpro_launch_country") or None
+	"""Advertisers come from Qatar at launch (AQP-UJ-001). Set `aqarpro_launch_country` to "" to open every country."""
+	return frappe.conf.get("aqarpro_launch_country", "QA") or None
 
 
 def assert_launch_country(country: str) -> None:
@@ -60,25 +61,29 @@ def record_consent(
 	source: str,
 	user: str | None = None,
 	phone: str | None = None,
+	email: str | None = None,
 	organization: str | None = None,
 	policy_version: str = POLICY_VERSION,
+	source_page: str | None = None,
 ) -> str:
 	if purpose not in VALID_PURPOSES:
 		frappe.throw(_("Invalid consent purpose."))
 	if source not in VALID_SOURCES:
 		frappe.throw(_("Invalid consent source."))
-	if not user and not phone:
-		frappe.throw(_("Consent requires a user or phone."))
+	if not (user or phone or email):
+		frappe.throw(_("Consent requires a user, phone or email."))
 	doc = frappe.get_doc(
 		{
 			"doctype": "Aqar Consent",
 			"user": user,
 			"phone": phone,
+			"email": email,
 			"organization": organization,
 			"purpose": purpose,
 			"granted": 1 if granted else 0,
 			"policy_version": policy_version,
 			"source": source,
+			"source_page": (source_page or "")[:140] or None,
 			"captured_at": now_datetime(),
 		}
 	)
@@ -86,14 +91,12 @@ def record_consent(
 	return doc.name
 
 
-def record_signup_consents(user: str, organization: str, raw) -> None:
-	consents = validate_signup_consents(raw)
-	for purpose, granted in consents.items():
-		record_consent(purpose=purpose, granted=granted, source="signup", user=user, organization=organization)
-
-
-def latest_consent(*, user: str | None = None, organization: str | None = None, purpose: str) -> bool | None:
+def latest_consent(
+	*, user: str | None = None, organization: str | None = None, phone: str | None = None, purpose: str
+) -> bool | None:
 	filters: dict = {"purpose": purpose}
+	if phone:
+		filters["phone"] = phone
 	if organization:
 		filters["organization"] = organization
 	if user:
@@ -102,10 +105,23 @@ def latest_consent(*, user: str | None = None, organization: str | None = None, 
 		"Aqar Consent",
 		filters=filters,
 		fields=["granted"],
-		order_by="captured_at desc",
+		order_by="captured_at desc, creation desc",
 		limit=1,
 		ignore_permissions=True,
 	)
 	if not row:
 		return None
 	return bool(row[0].granted)
+
+
+def stopped_whatsapp(phone: str) -> bool:
+	"""Did this number send STOP, and not start again since? Leaving the box unticked at sign-up is not a STOP."""
+	row = frappe.get_all(
+		"Aqar Consent",
+		filters={"purpose": "whatsapp_contact", "phone": phone, "source": "whatsapp"},
+		pluck="granted",
+		order_by="captured_at desc, creation desc",
+		limit=1,
+		ignore_permissions=True,
+	)
+	return bool(row) and not row[0]

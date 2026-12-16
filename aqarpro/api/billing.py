@@ -18,18 +18,22 @@ import time
 import frappe
 from frappe import _
 
-from aqarpro.serializers import iso, organization_dto
+from aqarpro.serializers import ORG_TYPE_TO_DTO, iso, organization_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, org_command, org_read
 from aqarpro.utils.quotas import (
+	CONTRACT_PLANS,
 	get_plan_for_org,
+	limit,
 	lock_subscription,
+	plan_audience,
 	plan_blockers,
 	plan_code,
 	plan_terms,
 	update_subscription_from_gateway,
 	usage,
 )
+from aqarpro.utils.rbac import is_platform_admin
 
 STRIPE_TOLERANCE = 300
 
@@ -41,13 +45,24 @@ def _plan_by_code(code: str):
 	return frappe.get_cached_doc("Aqar Subscription Plan", name)
 
 
+def _check_family(organization: str, target) -> None:
+	"""A company chooses among the plans made for its kind of account; AqarPro staff can assign any (REG-16, REG-19)."""
+	if is_platform_admin():
+		return
+	if plan_code(target) in CONTRACT_PLANS:
+		errors.validation(_("{0} is agreed with AqarPro. Contact us and we set it up for you.").format(target.plan_name))
+	org_type = ORG_TYPE_TO_DTO.get(frappe.db.get_value("CRM Organization", organization, "custom_org_type"), "agency")
+	if target.audience != plan_audience(org_type):
+		errors.validation(_("{0} is not made for this kind of account.").format(target.plan_name))
+
+
 @frappe.whitelist()
 @org_read
 def get_entitlements(organization: str):
 	sub = frappe.db.get_value(
 		"Aqar Subscription",
 		{"organization": organization},
-		["name", "status", "current_period_start", "current_period_end", "gateway_provider"],
+		["name", "status", "current_period_start", "current_period_end", "gateway_provider", "assistant_messages_used"],
 		as_dict=True,
 	)
 	plan = get_plan_for_org(organization)
@@ -55,6 +70,10 @@ def get_entitlements(organization: str):
 		"plan": plan_code(plan),
 		"terms": plan_terms(plan),
 		"usage": usage(organization),
+		"assistant": {
+			"used": int(sub.assistant_messages_used or 0) if sub else 0,
+			"limit": limit(plan.monthly_assistant_messages),
+		},
 		"subscription": {
 			"status": sub.status if sub else None,
 			"periodStart": iso(sub.current_period_start) if sub else None,
@@ -76,12 +95,13 @@ def preview_plan_change(organization: str, plan: str):
 @org_command("billing")
 def apply_plan_change(organization: str, plan: str):
 	target = _plan_by_code(plan)
+	_check_family(organization, target)
 	sub = lock_subscription(organization)
 	blockers = plan_blockers(organization, target)
 	if blockers:
 		errors.capacity(_("Reduce usage before changing plan: {0}").format(", ".join(blockers)))
 	frappe.db.set_value("Aqar Subscription", sub.name, {"plan": target.name, "gateway_provider": frappe.db.get_value("Aqar Subscription", sub.name, "gateway_provider") or "Manual"})
-	current().audit("plan-selected", "Aqar Subscription", sub.name, note=f"{plan}; billing settlement handled outside MaxPro until a gateway is approved")
+	current().audit("plan-selected", "Aqar Subscription", sub.name, note=f"{plan}; billing settlement handled outside AqarPro until a gateway is approved")
 	return {"id": organization, "plan": plan, "organization": organization_dto(organization)}
 
 

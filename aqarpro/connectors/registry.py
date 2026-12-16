@@ -49,7 +49,7 @@ REGISTRY: dict[str, ConnectorDefinition] = {
 		optional_fields=("api_key", "api_secret"),
 		help_text="Syndicate listings via tokenized Property Finder XML feed.",
 		setup_steps=(
-			"Open MaxPro → Connector Hub → Feeds and copy the Property Finder XML URL.",
+			"Open AqarPro → Connector Hub → Feeds and copy the Property Finder XML URL.",
 			"Submit the URL to your Property Finder account manager; it is unique and rotatable.",
 			"Enter your PF Broker ID in Account Identifier.",
 			"Activate after MOJ permits are set on published properties.",
@@ -66,7 +66,7 @@ REGISTRY: dict[str, ConnectorDefinition] = {
 		optional_fields=("api_key", "api_secret", "account_identifier"),
 		help_text="Publish via universal JSON feed for Qatar Living bridges.",
 		setup_steps=(
-			"Confirm the accepted transport with Qatar Living, then share the tokenized XML/JSON/CSV feed URL from MaxPro.",
+			"Confirm the accepted transport with Qatar Living, then share the tokenized XML/JSON/CSV feed URL from AqarPro.",
 			"Map bridge credentials if your QL partner requires API keys.",
 		),
 		adapter_class="QatarLivingAdapter",
@@ -83,7 +83,7 @@ REGISTRY: dict[str, ConnectorDefinition] = {
 		setup_steps=(
 			"Set Account Identifier to your Meta Pixel ID.",
 			"Store Graph API access token in API Key for CAPI (optional).",
-			"In Meta Commerce Manager create a Home Listings catalog and add the MaxPro Meta XML feed URL as a scheduled feed.",
+			"In Meta Commerce Manager create a Home Listings catalog and add the AqarPro Meta XML feed URL as a scheduled feed.",
 		),
 		adapter_class="MetaCatalogAdapter",
 		has_guest_feed=True,
@@ -99,7 +99,7 @@ REGISTRY: dict[str, ConnectorDefinition] = {
 		setup_steps=(
 			"Confirm country and account eligibility with Bayut / Dubizzle.",
 			"Tick 'Partner Agreement Acknowledged' only after the agreement is in place.",
-			"Share the tokenized feed URL from MaxPro with the partner.",
+			"Share the tokenized feed URL from AqarPro with the partner.",
 		),
 		has_guest_feed=True,
 		feed_method="aqarpro.api.feeds.feed",

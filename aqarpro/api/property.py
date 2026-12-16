@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
-from aqarpro.serializers import RENTAL_FROM_DTO, property_dto
+from aqarpro.serializers import OVERVIEW, RENTAL_FROM_DTO, property_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, lock_row, org_command, org_read
 from aqarpro.utils.tenant import assert_org_access, get_user_organizations
@@ -21,7 +21,7 @@ from aqarpro.utils.tenant import assert_org_access, get_user_organizations
 ROOMS = ("Living room", "Bedroom", "Bathroom", "Kitchen", "Exterior", "Floor plan", "Other")
 SOURCE_KINDS = ("manual", "text", "document", "voice", "sample")
 MAX_MEDIA = 60
-FACT_LIMITS = {"titleEn": 200, "titleAr": 200, "descriptionEn": 12000, "descriptionAr": 12000, "propertyType": 60,
+FACT_LIMITS = {"titleEn": 140, "titleAr": 140, "descriptionEn": 12000, "descriptionAr": 12000, "propertyType": 60,
 	"city": 100, "district": 100, "permit": 100, "furnishing": 60, "latitude": 30, "longitude": 30}
 MARKET_STATUSES = frozenset({"Draft", "Published", "Under Offer", "Archived", "Rented", "Sold", "Expired"})
 
@@ -80,12 +80,22 @@ def apply_facts(doc, facts: dict) -> None:
 	if "permitExpiry" in facts:
 		raw = (facts.get("permitExpiry") or "").strip()
 		doc.moj_permit_expiry = raw or None
+	for key, (field, values) in OVERVIEW.items():
+		if key in facts:
+			if facts[key] not in ("", None, *values):
+				errors.validation(_("{0} must be one of: {1}.").format(key, ", ".join(values)))
+			doc.set(field, facts[key] or None)
 	if "amenities" in facts:
 		amenities = facts["amenities"]
 		if not isinstance(amenities, list) or len(amenities) > 100 or not all(isinstance(a, str) and len(a) <= 140 for a in amenities):
 			errors.validation(_("Invalid amenities."))
 		doc.set("amenities", [{"amenity_name": a.strip()} for a in dict.fromkeys(amenities) if a.strip()])
 	doc.currency = doc.currency or "QAR"
+
+
+def _kind(room: str, kind: str, name: str) -> str:
+	"""A picture named \"Floor plan\" is the floor plan; portals ask for one. A PDF is never anything else."""
+	return "floor-plan" if room == "Floor plan" or name.lower().endswith(".pdf") else "image" if kind == "floor-plan" else kind
 
 
 def apply_media(doc, media: list) -> None:
@@ -111,7 +121,7 @@ def apply_media(doc, media: list) -> None:
 			rows.append({"media_id": mid or f"MEDIA-{uuid.uuid4()}", "label": name, "room": room, "kind": kind,
 				"availability": item.get("availability"), "sample_key": item.get("sampleKey"), "sort_order": i, "processing_status": "clean"})
 			continue
-		rows.append({"media_id": row.media_id or row.name, "label": name or row.label, "room": room, "kind": kind,
+		rows.append({"media_id": row.media_id or row.name, "label": name or row.label, "room": room, "kind": _kind(room, kind, row.image or ""),
 			"availability": row.availability, "sample_key": row.sample_key, "image": row.image, "is_cover": 1 if i == 0 else 0,
 			"watermarked_url": row.watermarked_url, "sort_order": i, "processing_status": row.processing_status})
 	removed = [row.image for row in existing.values() if row.image]
@@ -183,7 +193,7 @@ def invalidate_dependents(doc) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-@org_command("property.edit")
+@org_command("property.edit", retry=True)
 def create(organization: str, client_id: str | None = None, facts: str | dict | None = None):
 	if client_id and frappe.db.exists("Aqar Property", {"client_id": client_id}):
 		existing = frappe.db.get_value("Aqar Property", {"client_id": client_id}, ["name", "organization"], as_dict=True)
@@ -328,7 +338,7 @@ def attach_media(name: str, expected_revision: int, file_url: str, room: str = "
 			"media_id": f"MEDIA-{uuid.uuid4()}",
 			"label": (label or os.path.basename(file_url))[:200],
 			"room": room,
-			"kind": kind,
+			"kind": _kind(room, kind, file_url),
 			"availability": "uploaded",
 			"image": file_doc.file_url,
 			"sort_order": len(doc.media or []),
@@ -359,7 +369,7 @@ def strip_image_metadata(file_name: str) -> str:
 			clean.save(path, format=fmt if fmt in ("JPEG", "PNG", "WEBP") else "JPEG", quality=88)
 		return "clean"
 	except Exception:
-		frappe.log_error("MaxPro media processing failed")
+		frappe.log_error("AqarPro media processing failed")
 		return "failed"
 
 

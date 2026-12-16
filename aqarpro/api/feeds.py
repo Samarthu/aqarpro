@@ -146,8 +146,9 @@ def feed(token: str | None = None, format: str = "xml"):  # noqa: A002
 		frappe.local.response.http_status_code = 403
 		raise frappe.PermissionError(_("Invalid or revoked feed token."))
 	access = frappe.get_doc("Aqar Feed Access", name)
-	org_status = frappe.db.get_value("CRM Organization", access.organization, "custom_org_status")
-	if org_status == "suspended":
+	org = frappe.db.get_value("CRM Organization", access.organization, ["custom_org_status", "custom_verification_status"], as_dict=True)
+	# Agencies AqarPro rejected at verification stop syndicating; pending ones keep jobs queued before the gate.
+	if org.custom_org_status == "suspended" or org.custom_verification_status == "rejected":
 		_log(access, fmt, 403, 0)
 		safe_commit()
 		raise frappe.PermissionError(_("Feed unavailable."))

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Frappe documents → MaxPro frontend DTOs (camelCase).
+"""Frappe documents → AqarPro frontend DTOs (camelCase).
 
 Shapes mirror the TypeScript domain types in maxpro/apps/web/src/lib:
 CanonicalProperty, DemoJob, CanonicalLead, CrmRepository, Campaign,
@@ -14,12 +14,14 @@ from __future__ import annotations
 import html
 import json
 import re
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import cint, flt, get_datetime, getdate
+from frappe.utils import cint, flt, get_datetime, get_system_timezone, getdate
 
 from aqarpro.connectors.catalog import TYPE_TO_ID
-from aqarpro.utils.quotas import plan_code, plan_terms
+from aqarpro.utils.quotas import plan_code, plan_docs, plan_dto
 
 # ------------------------------------------------------------------ helpers
 
@@ -28,6 +30,10 @@ def iso(value) -> str | None:
 	if not value:
 		return None
 	dt = get_datetime(value)
+	if dt.tzinfo is None:
+		# Stored without a zone, in the site's own time, while the Z promises UTC. A plain date stays that date.
+		dt = dt.replace(tzinfo=ZoneInfo(get_system_timezone()) if isinstance(value, datetime | str) else UTC)
+	dt = dt.astimezone(UTC)
 	return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
@@ -96,7 +102,8 @@ ORG_TYPE_TO_DTO = {
 }
 ORG_TYPE_FROM_DTO = {v: k for k, v in ORG_TYPE_TO_DTO.items()}
 SIGNUP_ORG_TYPES = frozenset({"agency", "landlord", "developer", "property-manager"})
-SIGNUP_BLOCKED_ORG_TYPES: frozenset[str] = frozenset()
+# Independent brokers are closed at launch (AQP-UJ-001, account types). Existing broker accounts keep working.
+SIGNUP_BLOCKED_ORG_TYPES: frozenset[str] = frozenset({"broker"})
 OWNER_ORG_TYPES = frozenset({"agency", "developer", "property-manager"})
 ORG_STATUS_TO_DTO = {"onboarding": "onboarding", "active": "active-demo", "suspended": "suspended-demo"}
 ORG_STATUS_FROM_DTO = {v: k for k, v in ORG_STATUS_TO_DTO.items()}
@@ -131,7 +138,46 @@ def organization_dto(org) -> dict:
 		"plan": code or "starter",
 		"status": ORG_STATUS_TO_DTO.get(org.get("custom_org_status") or "onboarding", "onboarding"),
 		"verification": VERIFICATION_TO_DTO.get(org.get("custom_verification_status") or "verification-pending"),
+		"kyc": kyc_dto(org.name),
 		"settings": {**DEFAULT_SETTINGS, **loads(org.get("custom_settings"), {})},
+	}
+
+
+KYC_FIELDS = ("cr_number", "computer_card_number", "trade_license_number", "cr_document", "computer_card_document", "trade_license_document",
+	"id_number", "id_document", "ownership_document")
+
+
+def kyc_dto(organization: str) -> dict | None:
+	"""The agency's latest verification submission (documents stay private files of the organization)."""
+	row = frappe.db.get_value(
+		"Aqar Verification",
+		{"organization": organization, "kind": "Organization"},
+		["status", "notes", "creation", "reviewed_at", *KYC_FIELDS],
+		as_dict=True,
+		order_by="creation desc",
+	)
+	if not row:
+		return None
+
+	def document(url):
+		return {"url": url, "name": url.rsplit("/", 1)[-1]} if url else None
+
+	return {
+		"status": row.status,
+		"note": row.notes or "",
+		"submittedAt": iso(row.creation),
+		"reviewedAt": iso(row.reviewed_at),
+		"crNumber": row.cr_number or "",
+		"computerCardNumber": row.computer_card_number or "",
+		"tradeLicenseNumber": row.trade_license_number or "",
+		"idNumber": row.id_number or "",
+		"documents": {
+			"cr": document(row.cr_document),
+			"computerCard": document(row.computer_card_document),
+			"tradeLicense": document(row.trade_license_document),
+			"id": document(row.id_document),
+			"ownership": document(row.ownership_document),
+		},
 	}
 
 
@@ -162,6 +208,11 @@ def organization_repository(user: str, organizations: list[str], active: str | N
 	from aqarpro.utils.rbac import is_platform_admin
 
 	orgs = [organization_dto(o) for o in organizations]
+	if is_platform_admin():
+		# Staff see every company but only load the open one's members.
+		seats = dict(frappe.get_all("Aqar Membership", filters={"status": ("!=", "Suspended")}, fields=["organization", {"COUNT": "name"}], group_by="organization", as_list=True))
+		for o in orgs:
+			o["seats"] = seats.get(o["id"], 0)
 	members, reviews, audit = [], [], []
 	if active:
 		aliases = member_aliases(active)
@@ -216,10 +267,7 @@ def organization_repository(user: str, organizations: list[str], active: str | N
 					}
 				)
 
-	plan_overrides = {}
-	for plan in frappe.get_all("Aqar Subscription Plan", filters={"plan_code": ("is", "set")}, pluck="name"):
-		doc = frappe.get_cached_doc("Aqar Subscription Plan", plan)
-		plan_overrides[plan_code(doc)] = plan_terms(doc)
+	plan_overrides = {plan_code(doc): plan_dto(doc) for doc in plan_docs()}
 
 	settings = frappe.get_cached_doc("Aqar Platform Settings")
 	return {
@@ -242,6 +290,16 @@ def organization_repository(user: str, organizations: list[str], active: str | N
 
 RENTAL_TO_DTO = {"Monthly": "month", "Yearly": "year"}
 RENTAL_FROM_DTO = {"month": "Monthly", "year": "Yearly"}
+# Listing overview facts (DTO key -> Aqar Property Select field, allowed values). Optional; "" clears.
+OVERVIEW = {
+	"parking": ("parking", ("None", "Street", "Shared", "Dedicated covered", "Dedicated open")),
+	"contractTerm": ("contract_term", ("Monthly", "6 months", "Annual", "Flexible")),
+	"acType": ("ac_type", ("Central", "Split", "Window", "None")),
+	"kitchen": ("kitchen", ("Open", "Closed")),
+	"commission": ("commission", ("None", "Half month", "One month", "2%", "Other")),
+	"utilities": ("utilities", ("Included", "Not included", "Capped")),
+	"buildingType": ("building_type", ("Apartment building", "Tower", "Compound", "Villa", "Standalone")),
+}
 
 
 def media_url(row) -> str | None:
@@ -275,6 +333,7 @@ def property_dto(doc, *, history: bool = True, publications: bool = True) -> dic
 		"amenities": [row.amenity_name for row in doc.amenities or [] if row.amenity_name],
 		"rentalFrequency": RENTAL_TO_DTO.get(doc.rental_period, "month"),
 		"furnishing": doc.furnishing or "Unspecified",
+		**{key: doc.get(field) or "" for key, (field, _values) in OVERVIEW.items()},
 	}
 	media = []
 	for i, row in enumerate(sorted(doc.media or [], key=lambda r: cint(r.sort_order))):
@@ -514,7 +573,7 @@ def lead_dto(lead, aliases: dict[str, str]) -> dict:
 		"destination": lead.get("custom_destination") or None,
 		"campaign": lead.get("custom_campaign") or None,
 		"attribution": {"model": "first-touch", "history": history},
-		"identity": {"alias": lead.lead_name or lead.first_name or lead.name, "email": lead.email or ""},
+		"identity": {"alias": lead.lead_name or lead.first_name or lead.name, "email": lead.email or "", "mobile": lead.mobile_no or lead.phone or ""},
 		"consent": {
 			"at": iso(lead.get("custom_consent_at")) or created,
 			"replyAllowed": bool(lead.get("custom_reply_allowed")),

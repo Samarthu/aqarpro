@@ -16,10 +16,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, flt, get_datetime, getdate, now_datetime, validate_email_address
+from frappe.utils import add_to_date, cint, flt, get_datetime, get_system_timezone, getdate, now_datetime, validate_email_address
 
 from aqarpro.serializers import (
 	SOURCE_FROM_DTO,
@@ -89,6 +90,12 @@ def _record_assignment(organization, lead_name, from_user, to_user, reason):
 # ----------------------------------------------------------------- intake
 
 
+def _site_time(value):
+	"""Providers send a zone with their times; the database keeps the site's own time without one."""
+	value = get_datetime(value)
+	return value.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None) if value.tzinfo else value
+
+
 def _scope_key(organization, source, event_id):
 	return hashlib.sha256(f"{organization}|{source}|{event_id}".encode()).hexdigest()
 
@@ -151,7 +158,7 @@ def intake_lead(
 	if reply_allowed:
 		lead.custom_consent_at = now_datetime()
 	lead.custom_preferred_channel = SOURCE_TO_DTO.get(source, "Website")
-	lead.custom_source_at = get_datetime(source_at) if source_at else now_datetime()
+	lead.custom_source_at = _site_time(source_at) if source_at else now_datetime()
 	lead.custom_destination = DESTINATION.get(source)
 	lead.custom_first_response_due = add_to_date(now_datetime(), minutes=sla_minutes)
 	lead.insert(ignore_permissions=True)
@@ -181,7 +188,7 @@ def _parse_manual_payload(organization: str, raw: str) -> dict:
 	source_at = next((v[k] for k in ("submitted_at", "created_at", "event_time", "created_time", "message_time") if isinstance(v.get(k), str)), None)
 	if source_at:
 		try:
-			source_at = get_datetime(source_at.replace("Z", "").replace("T", " ")[:26])
+			source_at = _site_time(source_at)
 		except Exception:
 			source_at = None
 	email = v.get("email")

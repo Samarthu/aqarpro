@@ -1,13 +1,15 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Test fixtures for MaxPro backend tests (all created inside the test transaction)."""
+"""Test fixtures for AqarPro backend tests (all created inside the test transaction)."""
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 import frappe
+from whatsapp.whatsapp.doctype.wa_profile.wa_profile import get_or_create_profile
 
 from aqarpro.api.organizations import create_organization_records
 
@@ -19,7 +21,8 @@ def unique(prefix: str) -> str:
 def make_user(email: str | None = None, full_name: str = "Test User") -> str:
 	email = email or f"{unique('user')}@example.com"
 	if not frappe.db.exists("User", email):
-		frappe.get_doc({"doctype": "User", "email": email, "first_name": full_name, "enabled": 1, "user_type": "System User", "send_welcome_email": 0}).insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": "User", "email": email, "first_name": full_name, "enabled": 1, "user_type": "System User", "send_welcome_email": 0,
+			"custom_email_verified": 1, "custom_verified_mobile": f"+9743{secrets.randbelow(10**7):07d}"}).insert(ignore_permissions=True)
 	return email
 
 
@@ -28,16 +31,14 @@ def make_org(plan_code: str = "starter", organization_type: str = "agency") -> t
 	frappe.set_user("Administrator")
 	owner = make_user(full_name="Owner")
 	org = create_organization_records(user=owner, email=owner, full_name="Owner", name=unique("Org"), name_ar="", organization_type=organization_type, country="QA")
-	if plan_code != "starter":
-		plan = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": plan_code})
-		frappe.db.set_value("Aqar Subscription", {"organization": org}, "plan", plan)
-	frappe.db.set_value(
-		"CRM Organization",
-		org,
-		{"custom_verification_status": "verified", "custom_org_status": "active"},
-		update_modified=False,
-	)
+	plan = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": plan_code})
+	frappe.db.set_value("Aqar Subscription", {"organization": org}, "plan", plan)
 	return org, owner
+
+
+def verify_org(org: str) -> None:
+	"""AqarPro approved the agency's KYC documents, so it may publish (utils/verification.py)."""
+	frappe.db.set_value("CRM Organization", org, "custom_verification_status", "verified")
 
 
 def add_member(org: str, role: str = "agent", available: int = 1) -> str:
@@ -75,3 +76,27 @@ def prepare(org: str, connector_id: str):
 	from aqarpro.api.connectors import prepare_connector
 
 	return prepare_connector(organization=org, connector_id=connector_id, prepared=True, acknowledged=True)
+
+
+def make_wa_account() -> str:
+	frappe.set_user("Administrator")
+	account = frappe.get_doc({"doctype": "WA Account", "account_name": unique("Bot"), "status": "Active", "phone_id": unique("phone"),
+		"business_id": "test_biz", "app_id": "test_app", "access_token": "test_token"}).insert(ignore_permissions=True)
+	return account.name
+
+
+def make_bot_account() -> str:
+	"""A WA Account wired as the assistant number, with signed webhooks."""
+	account = make_wa_account()
+	frappe.db.set_single_value("Aqar Platform Settings", {"assistant_enabled": 1, "assistant_whatsapp_account": account})
+	frappe.db.set_single_value("WA Settings", "webhook_secret", "test-secret")
+	return account
+
+
+def incoming(account: str, phone: str, text: str = "", **fields) -> frappe._dict:
+	profile = get_or_create_profile(phone_number=phone, account_name=account, profile_name="Ahmed")
+	doc = frappe.get_doc({"doctype": "WA Message", "direction": "Incoming", "to": profile, "whatsapp_account": account,
+		"message": text, "status": "Sent", **fields})
+	doc.flags.ignore_permissions = True
+	doc.submit()
+	return frappe._dict(doc.as_dict())
