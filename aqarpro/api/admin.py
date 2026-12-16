@@ -107,6 +107,10 @@ def decide_verification(organization: str, status: str, note: str):
 	if status not in ("verified", "rejected") or not note.strip():
 		errors.validation(_("Choose verified or rejected and add a note."))
 	frappe.db.set_value("CRM Organization", organization, "custom_verification_status", status)
+	if status == "verified":
+		from aqarpro.api.publishing import activate_pending_portal_jobs
+
+		activate_pending_portal_jobs(organization)
 	for name in frappe.get_all("Aqar Verification", filters={"organization": organization, "kind": "Organization", "status": "pending-review"}, pluck="name"):
 		frappe.db.set_value("Aqar Verification", name, {"status": "approved" if status == "verified" else "rejected", "reviewer": frappe.session.user, "reviewed_at": now_datetime(), "notes": note[:1000]})
 	write_audit(organization=organization, actor=frappe.session.user, role="super-admin", action=f"verification:{status}", target_doctype="CRM Organization", target_name=organization, note=note[:1000])

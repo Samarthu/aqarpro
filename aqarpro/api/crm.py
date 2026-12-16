@@ -130,6 +130,8 @@ def intake_lead(
 			return dup
 
 	agent, reason = decide_assignment(organization)
+	routing = frappe.db.get_value("Aqar Lead Routing", {"organization": organization}, ["first_response_minutes"], as_dict=True)
+	sla_minutes = cint(routing.first_response_minutes if routing else 60) or 60
 	lead = frappe.new_doc("CRM Lead")
 	lead.first_name = (name or "Enquiry")[:140]
 	lead.lead_name = lead.first_name
@@ -146,10 +148,12 @@ def intake_lead(
 	lead.custom_priority = "Normal"
 	lead.custom_qualification = "Unreviewed"
 	lead.custom_reply_allowed = 1 if reply_allowed else 0
-	lead.custom_consent_at = now_datetime()
+	if reply_allowed:
+		lead.custom_consent_at = now_datetime()
 	lead.custom_preferred_channel = SOURCE_TO_DTO.get(source, "Website")
 	lead.custom_source_at = get_datetime(source_at) if source_at else now_datetime()
 	lead.custom_destination = DESTINATION.get(source)
+	lead.custom_first_response_due = add_to_date(now_datetime(), minutes=sla_minutes)
 	lead.insert(ignore_permissions=True)
 	if key:
 		frappe.get_doc({"doctype": "Aqar Lead Event Receipt", "organization": organization, "scope_key": key, "source": source,

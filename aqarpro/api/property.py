@@ -23,6 +23,7 @@ SOURCE_KINDS = ("manual", "text", "document", "voice", "sample")
 MAX_MEDIA = 60
 FACT_LIMITS = {"titleEn": 200, "titleAr": 200, "descriptionEn": 12000, "descriptionAr": 12000, "propertyType": 60,
 	"city": 100, "district": 100, "permit": 100, "furnishing": 60, "latitude": 30, "longitude": 30}
+MARKET_STATUSES = frozenset({"Draft", "Published", "Under Offer", "Archived", "Rented", "Sold", "Expired"})
 
 
 def _prop_org(kwargs):
@@ -76,6 +77,9 @@ def apply_facts(doc, facts: dict) -> None:
 		doc.rental_period = RENTAL_FROM_DTO[facts["rentalFrequency"]]
 	if "ownerApproved" in facts:
 		doc.owner_approved = 1 if facts["ownerApproved"] else 0
+	if "permitExpiry" in facts:
+		raw = (facts.get("permitExpiry") or "").strip()
+		doc.moj_permit_expiry = raw or None
 	if "amenities" in facts:
 		amenities = facts["amenities"]
 		if not isinstance(amenities, list) or len(amenities) > 100 or not all(isinstance(a, str) and len(a) <= 140 for a in amenities):
@@ -121,17 +125,28 @@ def facts_snapshot(doc) -> dict:
 	return property_dto(doc, history=False, publications=False)["facts"]
 
 
+def _duplicate_warning(organization: str, doc) -> str | None:
+	from aqarpro.utils.property_edits import find_possible_duplicate
+
+	other = find_possible_duplicate(organization, doc.city, doc.district, doc.moj_permit_number or "", doc.name)
+	if other:
+		return _("Possible duplicate of listing {0} (same location or permit).").format(other)
+	return None
+
+
 def commit_revision(doc, action: str, approved: bool = False, facts_changed: bool = False) -> None:
 	ctx = current()
 	if facts_changed and not approved:
 		doc.facts_reviewed = 0
 		doc.copy_reviewed = 0
+		doc.ready_to_publish = 0
 		doc.reviewed_at = None
 		if doc.lifecycle != "archived":
 			doc.lifecycle = "draft"
 	if approved:
 		doc.facts_reviewed = 1
 		doc.copy_reviewed = 1
+		doc.ready_to_publish = 1
 		doc.reviewed_at = now_datetime()
 		doc.lifecycle = "reviewed"
 	doc.revision = cint(doc.revision) + 1
@@ -193,7 +208,14 @@ def create(organization: str, client_id: str | None = None, facts: str | dict | 
 	frappe.get_doc({"doctype": "Aqar Property Revision", "organization": organization, "property": doc.name,
 		"revision": 1, "action": "Draft created", "actor": current().user}).insert(ignore_permissions=True)
 	current().audit("property-created", "Aqar Property", doc.name, 1)
-	return {"id": doc.name, "property": property_dto(doc)}
+	warnings = []
+	dup = _duplicate_warning(doc.organization, doc)
+	if dup:
+		warnings.append(dup)
+	payload = {"id": doc.name, "property": property_dto(doc)}
+	if warnings:
+		payload["warnings"] = warnings
+	return payload
 
 
 @frappe.whitelist(methods=["POST"])
@@ -234,6 +256,11 @@ def revise(name: str, expected_revision: int, changes: str | dict, action: str =
 			doc.lifecycle = "draft"
 		elif status == "reviewed" and not approved:
 			errors.validation(_("Mark the property reviewed through the approval action."))
+	if "marketStatus" in changes:
+		ms = changes["marketStatus"]
+		if ms not in MARKET_STATUSES:
+			errors.validation(_("Unknown listing status."))
+		doc.status = ms
 	if approved:
 		missing = []
 		if not (doc.title_en or "").strip():
@@ -243,13 +270,30 @@ def revise(name: str, expected_revision: int, changes: str | dict, action: str =
 		if missing:
 			errors.validation(_("Complete before approving: {0}").format(", ".join(missing)))
 
-	facts_changed = facts_snapshot(doc) != before
-	commit_revision(doc, action, approved=approved, facts_changed=facts_changed)
+	after = facts_snapshot(doc)
+	facts_changed = after != before
+	safe_only = False
+	if facts_changed:
+		from aqarpro.utils.property_edits import only_safe_fact_changes, refresh_active_job_snapshots
+
+		safe_only = only_safe_fact_changes(before, after)
+	commit_revision(doc, action, approved=approved, facts_changed=facts_changed and not safe_only)
+	if safe_only:
+		from aqarpro.utils.property_edits import refresh_active_job_snapshots
+
+		refresh_active_job_snapshots(doc)
 	if doc.lifecycle == "archived":
 		from aqarpro.api.publishing import withdraw_property_jobs
 
 		withdraw_property_jobs(doc.name, reason="Property archived")
-	return {"id": doc.name, "property": property_dto(doc)}
+	warnings = []
+	dup = _duplicate_warning(doc.organization, doc)
+	if dup:
+		warnings.append(dup)
+	payload = {"id": doc.name, "property": property_dto(doc)}
+	if warnings:
+		payload["warnings"] = warnings
+	return payload
 
 
 @frappe.whitelist(methods=["POST"])

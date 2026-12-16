@@ -31,6 +31,12 @@ def make_org(plan_code: str = "starter", organization_type: str = "agency") -> t
 	if plan_code != "starter":
 		plan = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": plan_code})
 		frappe.db.set_value("Aqar Subscription", {"organization": org}, "plan", plan)
+	frappe.db.set_value(
+		"CRM Organization",
+		org,
+		{"custom_verification_status": "verified", "custom_org_status": "active"},
+		update_modified=False,
+	)
 	return org, owner
 
 
@@ -53,7 +59,8 @@ def ready_property(org: str) -> str:
 		"title_en": "Marina view apartment", "title_ar": "شقة بإطلالة على المارينا", "description_en": "Bright two bedroom apartment.",
 		"description_ar": "شقة مشرقة بغرفتي نوم.", "purpose": "Rent", "property_type": "Apartment", "price": 12000, "currency": "QAR",
 		"rental_period": "Monthly", "cheques": 4, "bedrooms": 2, "bathrooms": 2, "area_sqm": 120, "city": "Doha", "district": "The Pearl",
-		"latitude": "25.37", "longitude": "51.55", "moj_permit_number": "PERMIT-1", "owner_approved": 1, "facts_reviewed": 1, "copy_reviewed": 1,
+		"latitude": "25.37", "longitude": "51.55", "moj_permit_number": "PERMIT-1", "moj_permit_expiry": "2027-12-31", "owner_approved": 1,
+		"facts_reviewed": 1, "copy_reviewed": 1, "ready_to_publish": 1,
 		"media": [
 			{"media_id": "M1", "room": "Living room", "kind": "image", "availability": "uploaded", "image": "/files/a.jpg", "sort_order": 0, "processing_status": "clean"},
 			{"media_id": "M2", "room": "Bedroom", "kind": "image", "availability": "uploaded", "image": "/files/b.jpg", "sort_order": 1, "processing_status": "clean"},

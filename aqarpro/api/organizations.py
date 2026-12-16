@@ -18,11 +18,14 @@ from frappe.utils import add_days, add_months, cint, get_datetime, now_datetime,
 from aqarpro.serializers import (
 	MEMBER_STATUS_FROM_DTO,
 	ORG_TYPE_FROM_DTO,
+	OWNER_ORG_TYPES,
+	SIGNUP_BLOCKED_ORG_TYPES,
 	member_aliases,
 	membership_dto,
 	organization_dto,
 )
 from aqarpro.utils import errors
+from aqarpro.utils.consent import assert_launch_country, record_signup_consents, validate_signup_consents
 from aqarpro.utils.command import current, org_command, safe_commit
 from aqarpro.utils.quotas import reserve_seat
 from aqarpro.utils.rbac import ROLES, is_platform_admin
@@ -62,10 +65,25 @@ def _starter_plan() -> str:
 
 
 def create_organization_records(
-	*, user: str, email: str, full_name: str, name: str, name_ar: str, organization_type: str, country: str
+	*,
+	user: str,
+	email: str,
+	full_name: str,
+	name: str,
+	name_ar: str,
+	organization_type: str,
+	country: str,
+	plan_code: str = "starter",
+	for_signup: bool = False,
 ) -> str:
 	if organization_type not in ORG_TYPE_FROM_DTO:
-		errors.validation(_("Choose landlord, broker or agency."))
+		errors.validation(_("Choose a supported organization type."))
+	if for_signup:
+		if organization_type in SIGNUP_BLOCKED_ORG_TYPES:
+			errors.validation(
+				_("Independent broker signup is not open yet. Choose agency, landlord, developer or property manager.")
+			)
+		assert_launch_country(country)
 	if country not in COUNTRIES:
 		errors.validation(_("Choose a supported country."))
 	name = _text(name, _("Organization name"))
@@ -99,9 +117,14 @@ def create_organization_records(
 			"gateway_provider": "Manual",
 		}
 	).insert(ignore_permissions=True)
+	if (plan_code or "starter") != "starter":
+		plan_doc = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": plan_code})
+		if not plan_doc:
+			errors.validation(_("Unknown subscription plan."))
+		frappe.db.set_value("Aqar Subscription", sub.name, "plan", plan_doc, update_modified=False)
 	frappe.db.set_value("CRM Organization", org.name, "custom_subscription", sub.name, update_modified=False)
 
-	role = "owner" if organization_type == "agency" else organization_type
+	role = "owner" if organization_type in OWNER_ORG_TYPES else organization_type
 	frappe.get_doc(
 		{
 			"doctype": "Aqar Membership",
@@ -111,7 +134,7 @@ def create_organization_records(
 			"full_name": full_name,
 			"role": role,
 			"status": "Active",
-			"available": 0 if organization_type == "agency" else 1,
+			"available": 0 if organization_type in OWNER_ORG_TYPES else 1,
 			"accepted_at": now_datetime(),
 		}
 	).insert(ignore_permissions=True)
@@ -155,6 +178,8 @@ def signup(
 	organization_type: str = "agency",
 	country: str = "QA",
 	organization_name_ar: str = "",
+	consents: str | dict | None = None,
+	plan_code: str = "starter",
 ):
 	"""Create a user, organization, owner membership and Starter trial atomically, then sign in."""
 	if frappe.session.user != "Guest":
@@ -163,8 +188,16 @@ def signup(
 	full_name = _text(full_name, _("Full name"), 140)
 	if frappe.db.exists("User", email):
 		errors.validation(_("An account already exists for this email. Sign in instead."))
+	validate_signup_consents(consents)
+	plan_code = (plan_code or "starter").strip().lower()
 
 	user = _create_user(email, full_name, password)
+	try:
+		from aqarpro.utils.security import send_verification_email
+
+		frappe.enqueue(send_verification_email, user=user, queue="short", enqueue_after_commit=True)
+	except Exception:
+		frappe.log_error(title="AqarPro email verification")
 	org = create_organization_records(
 		user=user,
 		email=email,
@@ -173,14 +206,17 @@ def signup(
 		name_ar=organization_name_ar,
 		organization_type=organization_type,
 		country=country,
+		plan_code=plan_code,
+		for_signup=True,
 	)
+	record_signup_consents(user, org, consents)
 	from aqarpro.utils.command import write_audit
 
 	write_audit(organization=org, actor=user, role="owner", action="organization-created", target_doctype="CRM Organization", target_name=org, revision=1)
 	safe_commit()
 	if getattr(frappe.local, "login_manager", None):
 		frappe.local.login_manager.login_as(user)
-	return {"ok": True, "organizationId": org}
+	return {"ok": True, "organizationId": org, "onboarding": {"nextStep": "checklist"}}
 
 
 @frappe.whitelist(methods=["POST"])

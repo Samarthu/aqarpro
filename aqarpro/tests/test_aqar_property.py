@@ -40,6 +40,9 @@ class TestCanonicalProperty(IntegrationTestCase):
 		self.assertEqual(p["status"], "reviewed")
 		self.assertTrue(p["source"]["factsReviewed"])
 		p = prop_api.revise(name=pid, expected_revision=2, changes={"facts": {"priceQar": 9500}})["property"]
+		self.assertEqual(p["status"], "reviewed")
+		self.assertTrue(p["source"]["factsReviewed"])
+		p = prop_api.revise(name=pid, expected_revision=3, changes={"facts": {"city": "Doha"}})["property"]
 		self.assertEqual(p["status"], "draft")
 		self.assertFalse(p["source"]["factsReviewed"])
 

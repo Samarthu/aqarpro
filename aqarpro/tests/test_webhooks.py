@@ -83,6 +83,7 @@ class TestLeadsAndWebhooks(IntegrationTestCase):
 
 	def test_crm_commands_and_consent(self):
 		lead = crm.intake_lead(self.org, source="Direct Website", external_event_id="WEB-1", name="Buyer", property_name=self.pid, reply_allowed=False)
+		self.assertFalse(frappe.db.get_value("CRM Lead", lead, "custom_consent_at"))
 		frappe.set_user(self.agent_a)
 		with self.assertRaises(frappe.ValidationError):
 			crm.command(organization=self.org, command={"type": "reply", "leadId": lead, "text": "Hello"})

@@ -194,6 +194,40 @@ def get_connector_detail(name: str):
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+@org_command("profile")
+def provision_connectors(organization: str):
+	"""Create stub connector rows for every catalog channel (one desk action)."""
+	created = []
+	for connector_id, connector_type in ID_TO_TYPE.items():
+		if frappe.db.exists("Aqar Connector Config", {"organization": organization, "connector_type": connector_type}):
+			continue
+		doc = frappe.get_doc(
+			{
+				"doctype": "Aqar Connector Config",
+				"organization": organization,
+				"connector_type": connector_type,
+				"is_active": 0,
+				"sync_frequency": "Real-time on Publish",
+				"last_sync_status": "Idle",
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		created.append(to_id(connector_type) or connector_id)
+	current().audit("connectors-provisioned", "CRM Organization", organization, None, note=",".join(created))
+	return {"created": created}
+
+
+@frappe.whitelist(methods=["POST"])
+@org_command("profile")
+def test_connector_for_org(organization: str, connector_id: str):
+	"""Run the connector handshake test by catalog id."""
+	name = _config(organization, connector_id)
+	if not name:
+		errors.validation(_("Prepare this connector first."))
+	return test_connector_handshake(name)
+
+
 @frappe.whitelist()
 def get_connector_health(organization: str | None = None):
 	"""Per-destination job counts (connector health view)."""

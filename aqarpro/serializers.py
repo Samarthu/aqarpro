@@ -87,8 +87,17 @@ def user_for_alias(organization: str, alias: str | None) -> str | None:
 
 # ----------------------------------------------------------- organization
 
-ORG_TYPE_TO_DTO = {"Private Landlord": "landlord", "Independent Broker": "broker", "Real Estate Agency": "agency"}
+ORG_TYPE_TO_DTO = {
+	"Private Landlord": "landlord",
+	"Independent Broker": "broker",
+	"Real Estate Agency": "agency",
+	"Developer": "developer",
+	"Property Manager": "property-manager",
+}
 ORG_TYPE_FROM_DTO = {v: k for k, v in ORG_TYPE_TO_DTO.items()}
+SIGNUP_ORG_TYPES = frozenset({"agency", "landlord", "developer", "property-manager"})
+SIGNUP_BLOCKED_ORG_TYPES: frozenset[str] = frozenset()
+OWNER_ORG_TYPES = frozenset({"agency", "developer", "property-manager"})
 ORG_STATUS_TO_DTO = {"onboarding": "onboarding", "active": "active-demo", "suspended": "suspended-demo"}
 ORG_STATUS_FROM_DTO = {v: k for k, v in ORG_STATUS_TO_DTO.items()}
 VERIFICATION_TO_DTO = {
@@ -261,6 +270,7 @@ def property_dto(doc, *, history: bool = True, publications: bool = True) -> dic
 		"latitude": str(doc.latitude or ""),
 		"longitude": str(doc.longitude or ""),
 		"permit": doc.moj_permit_number or "",
+		"permitExpiry": str(doc.moj_permit_expiry or ""),
 		"ownerApproved": bool(doc.owner_approved),
 		"amenities": [row.amenity_name for row in doc.amenities or [] if row.amenity_name],
 		"rentalFrequency": RENTAL_TO_DTO.get(doc.rental_period, "month"),
@@ -295,6 +305,7 @@ def property_dto(doc, *, history: bool = True, publications: bool = True) -> dic
 			"notes": doc.source_notes or "",
 			"factsReviewed": bool(doc.facts_reviewed),
 			"copyReviewed": bool(doc.copy_reviewed),
+			"readyToPublish": bool(doc.get("ready_to_publish")),
 			"reviewedAt": iso(doc.reviewed_at),
 		},
 		"proposal": {
@@ -348,6 +359,7 @@ JOB_STATUS_TO_DTO = {
 	"accepted": "queued-demo",
 	"retry-wait": "queued-demo",
 	"blocked": "blocked-demo",
+	"pending_verification": "blocked-demo",
 	"cancelled": "cancelled-demo",
 	"withdrawn": "cancelled-demo",
 	"rejected": "cancelled-demo",

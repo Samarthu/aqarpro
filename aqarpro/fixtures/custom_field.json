@@ -15,7 +15,7 @@
   "fieldtype": "Select",
   "insert_after": "custom_aqarpro_section",
   "label": "Organization Type",
-  "options": "Private Landlord\nIndependent Broker\nReal Estate Agency",
+  "options": "Private Landlord\nIndependent Broker\nReal Estate Agency\nDeveloper\nProperty Manager",
   "name": "CRM Organization-custom_org_type"
  },
  {
@@ -176,6 +176,35 @@
   "label": "Default CRM Organization",
   "options": "CRM Organization",
   "name": "User-custom_default_crm_organization"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_onboarding_dismissed_at",
+  "fieldtype": "Datetime",
+  "insert_after": "custom_default_crm_organization",
+  "label": "Onboarding checklist dismissed at",
+  "name": "User-custom_onboarding_dismissed_at"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_email_verified",
+  "fieldtype": "Check",
+  "default": "0",
+  "insert_after": "custom_onboarding_dismissed_at",
+  "label": "Email verified",
+  "name": "User-custom_email_verified"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "User",
+  "fieldname": "custom_email_verification_key",
+  "fieldtype": "Data",
+  "insert_after": "custom_email_verified",
+  "label": "Email verification key",
+  "hidden": 1,
+  "name": "User-custom_email_verification_key"
  },
  {
   "doctype": "Custom Field",
@@ -380,5 +409,14 @@
   "insert_after": "custom_campaign",
   "label": "Attribution History",
   "name": "CRM Lead-custom_attribution"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
+  "fieldname": "custom_first_response_due",
+  "fieldtype": "Datetime",
+  "insert_after": "custom_attribution",
+  "label": "First Response Due",
+  "name": "CRM Lead-custom_first_response_due"
  }
 ]
