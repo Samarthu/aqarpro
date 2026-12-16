@@ -14,12 +14,14 @@ from __future__ import annotations
 import html
 import json
 import re
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import cint, flt, get_datetime, getdate
+from frappe.utils import cint, flt, get_datetime, get_system_timezone, getdate
 
 from aqarpro.connectors.catalog import TYPE_TO_ID
-from aqarpro.utils.quotas import plan_code, plan_terms
+from aqarpro.utils.quotas import plan_code, plan_docs, plan_dto
 
 # ------------------------------------------------------------------ helpers
 
@@ -28,6 +30,10 @@ def iso(value) -> str | None:
 	if not value:
 		return None
 	dt = get_datetime(value)
+	if dt.tzinfo is None:
+		# Stored without a zone, in the site's own time, while the Z promises UTC. A plain date stays that date.
+		dt = dt.replace(tzinfo=ZoneInfo(get_system_timezone()) if isinstance(value, datetime | str) else UTC)
+	dt = dt.astimezone(UTC)
 	return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
@@ -87,8 +93,18 @@ def user_for_alias(organization: str, alias: str | None) -> str | None:
 
 # ----------------------------------------------------------- organization
 
-ORG_TYPE_TO_DTO = {"Private Landlord": "landlord", "Independent Broker": "broker", "Real Estate Agency": "agency"}
+ORG_TYPE_TO_DTO = {
+	"Private Landlord": "landlord",
+	"Independent Broker": "broker",
+	"Real Estate Agency": "agency",
+	"Developer": "developer",
+	"Property Manager": "property-manager",
+}
 ORG_TYPE_FROM_DTO = {v: k for k, v in ORG_TYPE_TO_DTO.items()}
+SIGNUP_ORG_TYPES = frozenset({"agency", "landlord", "developer", "property-manager"})
+# Independent brokers are closed at launch (AQP-UJ-001, account types). Existing broker accounts keep working.
+SIGNUP_BLOCKED_ORG_TYPES: frozenset[str] = frozenset({"broker"})
+OWNER_ORG_TYPES = frozenset({"agency", "developer", "property-manager"})
 ORG_STATUS_TO_DTO = {"onboarding": "onboarding", "active": "active-demo", "suspended": "suspended-demo"}
 ORG_STATUS_FROM_DTO = {v: k for k, v in ORG_STATUS_TO_DTO.items()}
 VERIFICATION_TO_DTO = {
@@ -127,7 +143,8 @@ def organization_dto(org) -> dict:
 	}
 
 
-KYC_FIELDS = ("cr_number", "computer_card_number", "trade_license_number", "cr_document", "computer_card_document", "trade_license_document")
+KYC_FIELDS = ("cr_number", "computer_card_number", "trade_license_number", "cr_document", "computer_card_document", "trade_license_document",
+	"id_number", "id_document", "ownership_document")
 
 
 def kyc_dto(organization: str) -> dict | None:
@@ -153,10 +170,13 @@ def kyc_dto(organization: str) -> dict | None:
 		"crNumber": row.cr_number or "",
 		"computerCardNumber": row.computer_card_number or "",
 		"tradeLicenseNumber": row.trade_license_number or "",
+		"idNumber": row.id_number or "",
 		"documents": {
 			"cr": document(row.cr_document),
 			"computerCard": document(row.computer_card_document),
 			"tradeLicense": document(row.trade_license_document),
+			"id": document(row.id_document),
+			"ownership": document(row.ownership_document),
 		},
 	}
 
@@ -188,6 +208,11 @@ def organization_repository(user: str, organizations: list[str], active: str | N
 	from aqarpro.utils.rbac import is_platform_admin
 
 	orgs = [organization_dto(o) for o in organizations]
+	if is_platform_admin():
+		# Staff see every company but only load the open one's members.
+		seats = dict(frappe.get_all("Aqar Membership", filters={"status": ("!=", "Suspended")}, fields=["organization", {"COUNT": "name"}], group_by="organization", as_list=True))
+		for o in orgs:
+			o["seats"] = seats.get(o["id"], 0)
 	members, reviews, audit = [], [], []
 	if active:
 		aliases = member_aliases(active)
@@ -242,10 +267,7 @@ def organization_repository(user: str, organizations: list[str], active: str | N
 					}
 				)
 
-	plan_overrides = {}
-	for plan in frappe.get_all("Aqar Subscription Plan", filters={"plan_code": ("is", "set")}, pluck="name"):
-		doc = frappe.get_cached_doc("Aqar Subscription Plan", plan)
-		plan_overrides[plan_code(doc)] = plan_terms(doc)
+	plan_overrides = {plan_code(doc): plan_dto(doc) for doc in plan_docs()}
 
 	settings = frappe.get_cached_doc("Aqar Platform Settings")
 	return {
@@ -306,6 +328,7 @@ def property_dto(doc, *, history: bool = True, publications: bool = True) -> dic
 		"latitude": str(doc.latitude or ""),
 		"longitude": str(doc.longitude or ""),
 		"permit": doc.moj_permit_number or "",
+		"permitExpiry": str(doc.moj_permit_expiry or ""),
 		"ownerApproved": bool(doc.owner_approved),
 		"amenities": [row.amenity_name for row in doc.amenities or [] if row.amenity_name],
 		"rentalFrequency": RENTAL_TO_DTO.get(doc.rental_period, "month"),
@@ -341,6 +364,7 @@ def property_dto(doc, *, history: bool = True, publications: bool = True) -> dic
 			"notes": doc.source_notes or "",
 			"factsReviewed": bool(doc.facts_reviewed),
 			"copyReviewed": bool(doc.copy_reviewed),
+			"readyToPublish": bool(doc.get("ready_to_publish")),
 			"reviewedAt": iso(doc.reviewed_at),
 		},
 		"proposal": {
@@ -394,6 +418,7 @@ JOB_STATUS_TO_DTO = {
 	"accepted": "queued-demo",
 	"retry-wait": "queued-demo",
 	"blocked": "blocked-demo",
+	"pending_verification": "blocked-demo",
 	"cancelled": "cancelled-demo",
 	"withdrawn": "cancelled-demo",
 	"rejected": "cancelled-demo",
@@ -548,7 +573,7 @@ def lead_dto(lead, aliases: dict[str, str]) -> dict:
 		"destination": lead.get("custom_destination") or None,
 		"campaign": lead.get("custom_campaign") or None,
 		"attribution": {"model": "first-touch", "history": history},
-		"identity": {"alias": lead.lead_name or lead.first_name or lead.name, "email": lead.email or ""},
+		"identity": {"alias": lead.lead_name or lead.first_name or lead.name, "email": lead.email or "", "mobile": lead.mobile_no or lead.phone or ""},
 		"consent": {
 			"at": iso(lead.get("custom_consent_at")) or created,
 			"replyAllowed": bool(lead.get("custom_reply_allowed")),

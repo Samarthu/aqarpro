@@ -14,7 +14,7 @@ from aqarpro.api.organizations import KYC_DOCUMENTS
 from aqarpro.serializers import REVIEW_TO_DTO, iso, organization_dto
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, org_command, write_audit
-from aqarpro.utils.quotas import plan_terms
+from aqarpro.utils.quotas import plan_dto
 from aqarpro.utils.rbac import is_platform_admin
 
 REVIEW_FROM_DTO = {v: k for k, v in REVIEW_TO_DTO.items()}
@@ -55,7 +55,9 @@ def configure_plan(plan: str, terms: str | dict, reason: str = ""):
 	if not name or not isinstance(terms, dict):
 		errors.validation(_("Unknown plan or terms."))
 	fields = {"monthlyQar": "monthly_price_qar", "listingLimit": "max_active_listings", "connectorLimit": "max_connectors", "aiCredits": "monthly_ai_credits", "seats": "max_team_seats"}
-	values = {}
+	if terms.get("monthlyQar") is None:
+		errors.validation(_("Enter the monthly price. 0 means free."))
+	values = {field: 1 if terms[key] else 0 for key, field in (("priceFrom", "price_from"), ("onWebsite", "on_website")) if key in terms}
 	for key, field in fields.items():
 		v = terms.get(key)
 		if v is not None and (not isinstance(v, int) or v < 0 or v > 1_000_000):
@@ -64,7 +66,7 @@ def configure_plan(plan: str, terms: str | dict, reason: str = ""):
 	frappe.db.set_value("Aqar Subscription Plan", name, values)
 	frappe.clear_document_cache("Aqar Subscription Plan", name)
 	write_audit(organization=None, actor=frappe.session.user, role="super-admin", action="plan-configured", target_doctype="Aqar Subscription Plan", target_name=name, note=(reason or "")[:500], diff=terms)
-	return {"plan": plan, "terms": plan_terms(frappe.get_doc("Aqar Subscription Plan", name))}
+	return {"plan": plan, "terms": plan_dto(frappe.get_doc("Aqar Subscription Plan", name))}
 
 
 def _prop_org(kwargs):
@@ -102,16 +104,25 @@ def review_property(property_name: str, revision: int, status: str, note: str = 
 	return {"id": doc.name}
 
 
+REVIEW_STATUS = {"verified": "approved", "rejected": "rejected", "info-requested": "changes-requested"}
+
+
 @frappe.whitelist(methods=["POST"])
 def decide_verification(organization: str, status: str, note: str):
 	_require_admin()
-	if status not in ("verified", "rejected") or not note.strip():
-		errors.validation(_("Choose verified or rejected and add a note."))
-	if status == "verified" and not frappe.db.exists("Aqar Verification", {"organization": organization, "kind": "Organization", "status": "pending-review"}):
+	if status not in ("verified", "rejected", "info-requested") or not note.strip():
+		errors.validation(_("Choose verified, rejected or more information, and add a note."))
+	if status != "rejected" and not frappe.db.exists("Aqar Verification", {"organization": organization, "kind": "Organization", "status": "pending-review"}):
 		errors.validation(_("This agency has no documents waiting for review."))
-	frappe.db.set_value("CRM Organization", organization, "custom_verification_status", status)
+	# "More information" reopens the form with the reviewer's note; the same papers are sent again (REG-20).
+	organization_status = "verification-pending" if status == "info-requested" else status
+	frappe.db.set_value("CRM Organization", organization, "custom_verification_status", organization_status)
+	if status == "verified":
+		from aqarpro.api.publishing import activate_pending_portal_jobs
+
+		activate_pending_portal_jobs(organization)
 	for name in frappe.get_all("Aqar Verification", filters={"organization": organization, "kind": "Organization", "status": "pending-review"}, pluck="name"):
-		frappe.db.set_value("Aqar Verification", name, {"status": "approved" if status == "verified" else "rejected", "reviewer": frappe.session.user, "reviewed_at": now_datetime(), "notes": note[:1000]})
+		frappe.db.set_value("Aqar Verification", name, {"status": REVIEW_STATUS[status], "reviewer": frappe.session.user, "reviewed_at": now_datetime(), "notes": note[:1000]})
 	write_audit(organization=organization, actor=frappe.session.user, role="super-admin", action=f"verification:{status}", target_doctype="CRM Organization", target_name=organization, note=note[:1000])
 	return {"id": organization, "organization": organization_dto(organization)}
 

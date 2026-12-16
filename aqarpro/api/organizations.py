@@ -14,17 +14,21 @@ import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import add_days, add_months, cint, get_datetime, now_datetime, today, validate_email_address
+from pypdf.errors import PyPdfError
 
 from aqarpro.serializers import (
 	MEMBER_STATUS_FROM_DTO,
 	ORG_TYPE_FROM_DTO,
+	OWNER_ORG_TYPES,
+	SIGNUP_BLOCKED_ORG_TYPES,
 	member_aliases,
 	membership_dto,
 	organization_dto,
 )
-from aqarpro.utils import errors
-from aqarpro.utils.command import current, org_command, safe_commit
-from aqarpro.utils.quotas import reserve_seat
+from aqarpro.utils import errors, identity
+from aqarpro.utils.consent import assert_launch_country, record_consent, validate_signup_consents
+from aqarpro.utils.command import current, org_command, retry_on_deadlock, safe_commit
+from aqarpro.utils.quotas import FIRST_PLAN, plan_audience, reserve_seat
 from aqarpro.utils.rbac import ROLES, is_platform_admin
 
 COUNTRIES = ("QA", "AE", "SA")
@@ -54,23 +58,38 @@ def _bump(doc, field="custom_revision"):
 	doc.set(field, (cint(doc.get(field)) or 1) + 1)
 
 
-def _starter_plan() -> str:
-	plan = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": "starter"})
+def _first_plan(organization_type: str) -> str:
+	"""The free trial runs on the smallest plan made for this kind of account."""
+	plan = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": FIRST_PLAN[plan_audience(organization_type)]})
 	if not plan:
 		frappe.throw(_("Starter plan is not configured. Run bench migrate."))
 	return plan
 
 
 def create_organization_records(
-	*, user: str, email: str, full_name: str, name: str, name_ar: str, organization_type: str, country: str
+	*,
+	user: str,
+	email: str,
+	full_name: str,
+	name: str,
+	name_ar: str,
+	organization_type: str,
+	country: str,
+	for_signup: bool = False,
 ) -> str:
 	if organization_type not in ORG_TYPE_FROM_DTO:
-		errors.validation(_("Choose landlord, broker or agency."))
+		errors.validation(_("Choose a supported organization type."))
+	if for_signup:
+		if organization_type in SIGNUP_BLOCKED_ORG_TYPES:
+			errors.validation(
+				_("Independent broker signup is not open yet. Choose agency, landlord, developer or property manager.")
+			)
+		assert_launch_country(country)
 	if country not in COUNTRIES:
 		errors.validation(_("Choose a supported country."))
 	name = _text(name, _("Organization name"))
 	if frappe.db.exists("CRM Organization", name):
-		errors.validation(_("An organization with this name already exists. Choose another name."))
+		errors.validation(_("This company is already on AqarPro. If you work there, ask its owner to invite you. Otherwise use a different name."))
 
 	org = frappe.get_doc(
 		{
@@ -92,7 +111,7 @@ def create_organization_records(
 		{
 			"doctype": "Aqar Subscription",
 			"organization": org.name,
-			"plan": _starter_plan(),
+			"plan": _first_plan(organization_type),
 			"status": "Trial",
 			"current_period_start": start,
 			"current_period_end": add_months(start, 1),
@@ -101,7 +120,7 @@ def create_organization_records(
 	).insert(ignore_permissions=True)
 	frappe.db.set_value("CRM Organization", org.name, "custom_subscription", sub.name, update_modified=False)
 
-	role = "owner" if organization_type == "agency" else organization_type
+	role = "owner" if organization_type in OWNER_ORG_TYPES else organization_type
 	frappe.get_doc(
 		{
 			"doctype": "Aqar Membership",
@@ -111,13 +130,14 @@ def create_organization_records(
 			"full_name": full_name,
 			"role": role,
 			"status": "Active",
-			"available": 0 if organization_type == "agency" else 1,
+			"available": 0 if organization_type in OWNER_ORG_TYPES else 1,
 			"accepted_at": now_datetime(),
 		}
 	).insert(ignore_permissions=True)
-	frappe.get_doc({"doctype": "Aqar Lead Routing", "organization": org.name, "method": "round-robin"}).insert(
-		ignore_permissions=True
-	)
+	# The founder stands in until there is a team: without them the first enquiry has nobody to go to.
+	frappe.get_doc(
+		{"doctype": "Aqar Lead Routing", "organization": org.name, "method": "round-robin", "fallback_agent": user}
+	).insert(ignore_permissions=True)
 	frappe.db.set_value("User", user, "custom_default_crm_organization", org.name, update_modified=False)
 	return org.name
 
@@ -129,7 +149,7 @@ def _create_user(email: str, full_name: str, password: str) -> str:
 	user = frappe.get_doc(
 		{
 			"doctype": "User",
-			"email": email,
+			"email": identity.record_name(email),
 			"first_name": first[:140] or email,
 			"last_name": last[:140] or None,
 			"enabled": 1,
@@ -142,46 +162,9 @@ def _create_user(email: str, full_name: str, password: str) -> str:
 	user.flags.ignore_permissions = True
 	user.flags.ignore_password_policy = False
 	user.insert()
+	if user.name != email:
+		identity.set_email(user.name, email)
 	return user.name
-
-
-@frappe.whitelist(allow_guest=True, methods=["POST"])
-@rate_limit(limit=5, seconds=60 * 60)
-def signup(
-	email: str,
-	full_name: str,
-	password: str,
-	organization_name: str,
-	organization_type: str = "agency",
-	country: str = "QA",
-	organization_name_ar: str = "",
-):
-	"""Create a user, organization, owner membership and Starter trial atomically, then sign in."""
-	if frappe.session.user != "Guest":
-		errors.validation(_("You are already signed in. Use 'Create organization' instead."))
-	email = validate_email_address((email or "").strip().lower(), throw=True)
-	full_name = _text(full_name, _("Full name"), 140)
-	if frappe.db.exists("User", email):
-		# A conflict (not a validation error) lets the signup form offer "Sign in with a code" for this email.
-		errors.conflict(_("This email already has an AqarPro account. Sign in with a code sent to it."))
-
-	user = _create_user(email, full_name, password)
-	org = create_organization_records(
-		user=user,
-		email=email,
-		full_name=full_name,
-		name=organization_name,
-		name_ar=organization_name_ar,
-		organization_type=organization_type,
-		country=country,
-	)
-	from aqarpro.utils.command import write_audit
-
-	write_audit(organization=org, actor=user, role="owner", action="organization-created", target_doctype="CRM Organization", target_name=org, revision=1)
-	safe_commit()
-	if getattr(frappe.local, "login_manager", None):
-		frappe.local.login_manager.login_as(user)
-	return {"ok": True, "organizationId": org}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -198,6 +181,7 @@ def create_organization(name: str, organization_type: str = "agency", country: s
 		name_ar=name_ar,
 		organization_type=organization_type,
 		country=country,
+		for_signup=True,
 	)
 	from aqarpro.utils.command import write_audit
 
@@ -278,10 +262,12 @@ def update_settings(organization: str, revision: int, settings: str | dict):
 
 
 # KYC documents an agency uploads before it may publish (utils/verification.py).
-KYC_DOCUMENTS = {"cr": "cr_document", "computer_card": "computer_card_document", "trade_license": "trade_license_document"}
+KYC_DOCUMENTS = {"cr": "cr_document", "computer_card": "computer_card_document", "trade_license": "trade_license_document",
+	"id": "id_document", "ownership": "ownership_document"}
 KYC_NUMBERS = {"cr_number": "CR number", "computer_card_number": "Computer Card number", "trade_license_number": "Trade license number"}
 KYC_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
 KYC_MAX_BYTES = 10 * 1024 * 1024
+MAX_REJECTIONS = 3
 
 
 @frappe.whitelist(methods=["POST"])
@@ -300,16 +286,19 @@ def upload_verification_document(organization: str, kind: str):
 	content = upload.stream.read(KYC_MAX_BYTES + 1)
 	if not content or len(content) > KYC_MAX_BYTES:
 		errors.validation(_("The file must be smaller than 10 MB."))
-	file = frappe.get_doc(
-		{
-			"doctype": "File",
-			"file_name": f"kyc-{kind}-{filename}",
-			"attached_to_doctype": "CRM Organization",
-			"attached_to_name": organization,
-			"is_private": 1,
-			"content": content,
-		}
-	).insert(ignore_permissions=True)
+	try:
+		file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"kyc-{kind}-{filename}",
+				"attached_to_doctype": "CRM Organization",
+				"attached_to_name": organization,
+				"is_private": 1,
+				"content": content,
+			}
+		).insert(ignore_permissions=True)
+	except PyPdfError:
+		errors.validation(_("This PDF is damaged. Save it again or upload a photo instead."))
 	current().audit("verification-document-uploaded", "CRM Organization", organization, note=kind)
 	return {"file_url": file.file_url, "name": file.file_name}
 
@@ -328,7 +317,7 @@ def _own_private_file(organization: str, url: str | None, label: str) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-@org_command("profile")
+@org_command("profile", retry=True)
 def submit_verification(
 	organization: str,
 	revision: int,
@@ -340,22 +329,37 @@ def submit_verification(
 	computer_card_document: str | None = None,
 	trade_license_document: str | None = None,
 	notes: str = "",
+	name_ar: str = "",
+	id_number: str = "",
+	id_document: str | None = None,
+	ownership_document: str | None = None,
 ):
+	"""Companies send their registration papers; an individual owner sends a QID and proof of ownership (B8, REG-07)."""
 	doc = frappe.get_doc("CRM Organization", organization)
 	_check_revision(doc, revision)
 	if doc.custom_verification_status == "verified":
 		errors.validation(_("Your agency is already verified."))
-	if business_name:
-		doc.custom_business_name = _text(business_name, _("Legal business name"))
-	if not (doc.custom_business_name or "").strip():
-		errors.validation(_("Add your legal business name (as on the CR)."))
-	numbers = {field: _text(value, _(KYC_NUMBERS[field]), 60) for field, value in (
-		("cr_number", cr_number), ("computer_card_number", computer_card_number), ("trade_license_number", trade_license_number))}
-	files = {
-		"cr_document": _own_private_file(organization, cr_document, _("CR document")),
-		"computer_card_document": _own_private_file(organization, computer_card_document, _("Computer Card")),
-		"trade_license_document": _own_private_file(organization, trade_license_document, _("trade license")),
-	}
+	_check_rejections(organization)
+	if doc.custom_org_type == ORG_TYPE_FROM_DTO["landlord"]:
+		numbers = {"id_number": _text(id_number, _("QID number"), 60)}
+		files = {
+			"id_document": _own_private_file(organization, id_document, _("QID copy")),
+			"ownership_document": _own_private_file(organization, ownership_document, _("title deed")),
+		}
+	else:
+		if business_name:
+			doc.custom_business_name = _text(business_name, _("Legal business name"))
+		if not (doc.custom_business_name or "").strip():
+			errors.validation(_("Add your legal business name (as on the CR)."))
+		doc.custom_name_ar = _text(name_ar or doc.custom_name_ar, _("Arabic name"))
+		numbers = {field: _text(value, _(KYC_NUMBERS[field]), 60) for field, value in (
+			("cr_number", cr_number), ("computer_card_number", computer_card_number), ("trade_license_number", trade_license_number))}
+		_check_cr_is_free(organization, numbers["cr_number"])
+		files = {
+			"cr_document": _own_private_file(organization, cr_document, _("CR document")),
+			"computer_card_document": _own_private_file(organization, computer_card_document, _("Computer Card")),
+			"trade_license_document": _own_private_file(organization, trade_license_document, _("trade license")),
+		}
 	frappe.get_doc(
 		{
 			"doctype": "Aqar Verification",
@@ -372,6 +376,38 @@ def submit_verification(
 	doc.save(ignore_permissions=True)
 	current().audit("verification-submitted", "CRM Organization", organization, doc.custom_revision)
 	return {"id": organization, "organization": organization_dto(doc)}
+
+
+def _ask_support(message: str) -> str:
+	contact = frappe.db.get_single_value("Aqar Platform Settings", "assistant_support_contact")
+	return f"{message} {_('Contact support: {0}').format(contact)}" if contact else f"{message} {_('Contact AqarPro support.')}"
+
+
+def _check_rejections(organization: str) -> None:
+	"""After three rejections a person at AqarPro has to look first (REG-20)."""
+	rejected = frappe.db.count(
+		"Aqar Verification", {"organization": organization, "kind": "Organization", "status": "rejected"}
+	)
+	if rejected >= MAX_REJECTIONS:
+		errors.validation(_ask_support(_("These papers were rejected {0} times.").format(rejected)))
+
+
+def _check_cr_is_free(organization: str, cr_number: str) -> None:
+	"""One commercial registration, one company on AqarPro (REG-10)."""
+	digits = re.sub(r"\W", "", cr_number).lower()
+	for row in frappe.get_all(
+		"Aqar Verification",
+		filters={
+			"organization": ("!=", organization),
+			"kind": "Organization",
+			"status": ("in", ("pending-review", "approved")),
+			"cr_number": ("is", "set"),
+		},
+		fields=["cr_number"],
+		ignore_permissions=True,
+	):
+		if re.sub(r"\W", "", row.cr_number).lower() == digits:
+			errors.conflict(_ask_support(_("This CR number is already registered on AqarPro.")))
 
 
 # ------------------------------------------------------------------- team
@@ -423,7 +459,7 @@ def invite_member(organization: str, email: str, role: str, full_name: str = "")
 			delayed=True,
 		)
 	except Exception:
-		frappe.log_error("AqarPro invite email failed")
+		errors.log_failure("AqarPro invite email failed")
 	ctx.audit("invitation-sent", "Aqar Membership", member.name, 1, note=f"{email} as {role}")
 	return {"id": member.name, "inviteUrl": url, "member": membership_dto(member, member_aliases(organization))}
 
@@ -433,10 +469,10 @@ def _membership_by_token(token: str):
 		errors.validation(_("Invalid invitation link."))
 	name = frappe.db.get_value("Aqar Membership", {"invite_token_hash": _hash(token), "status": "Invited"})
 	if not name:
-		errors.validation(_("This invitation is invalid or was already used."))
+		errors.validation(_("This invitation was already used or cancelled. If you have joined, sign in. Otherwise ask your agency for a new one."))
 	member = frappe.get_doc("Aqar Membership", name)
 	if member.invite_expires and get_datetime(member.invite_expires) < now_datetime():
-		errors.validation(_("This invitation has expired. Ask for a new one."))
+		errors.validation(_("This invitation has expired. Ask your agency for a new one."))
 	return member
 
 
@@ -450,32 +486,59 @@ def get_invite(token: str):
 		"role": member.role,
 		"fullName": member.full_name,
 		"userExists": bool(frappe.db.exists("User", {"email": member.email})),
-		"signedInAs": None if frappe.session.user == "Guest" else frappe.session.user,
+		"signedInAs": None if frappe.session.user == "Guest" else identity.real_email(frappe.session.user) or frappe.session.user,
 	}
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=10, seconds=60 * 10)
-def accept_invite(token: str, full_name: str = "", password: str = ""):
-	member = _membership_by_token(token)
-	existing_user = frappe.db.get_value("User", {"email": member.email})
+def accept_invite(token: str, full_name: str = "", password: str = "", consents: str | dict | None = None, locale: str = "en"):
+	"""Join the team. Someone new becomes a person here too, so they accept the terms like everyone else; the
+	password is optional because the link already proved their email."""
 	session_user = frappe.session.user
 
-	if existing_user:
-		# Never set a password on an existing account from an invite link.
-		if session_user != existing_user:
-			errors.forbidden(_("Sign in as {0} to accept this invitation.").format(member.email))
-		user = existing_user
-	else:
-		if session_user != "Guest":
-			errors.forbidden(_("Sign out first: this invitation is for {0}.").format(member.email))
-		user = _create_user(member.email, _text(full_name or member.full_name, _("Full name"), 140), password)
+	def write():
+		member = _membership_by_token(token)
+		existing_user = frappe.db.get_value("User", {"email": member.email})
 
-	activate_invite(member, user, full_name)
+		if existing_user:
+			# Never set a password on an existing account from an invite link.
+			if session_user != existing_user:
+				errors.forbidden(_("Sign in as {0} to accept this invitation.").format(member.email))
+			user = existing_user
+		else:
+			if session_user != "Guest":
+				errors.forbidden(_("Sign out first: this invitation is for {0}.").format(member.email))
+			from aqarpro.api.auth import LOCALES, MIN_PASSWORD, create_person
+
+			accepted = validate_signup_consents(consents)
+			if password and len(password) < MIN_PASSWORD:
+				errors.validation(_("Use a password of at least 10 characters."))
+			user = create_person(
+				email=member.email,
+				full_name=_text(full_name or member.full_name, _("Full name"), 140),
+				password=password,
+				locale=locale if locale in LOCALES else "en",
+			)
+			for purpose, granted in accepted.items():
+				record_consent(purpose=purpose, granted=granted, source="signup", user=user, organization=member.organization, source_page="/invite")
+
+		activate_invite(member, user, full_name)
+		# The invitation link reached this inbox, which is the same proof as a code.
+		identity.mark_verified(user, "email", member.email)
+		return user, member.organization
+
+	user, organization = retry_on_deadlock(write)
 	safe_commit()
 	if session_user == "Guest" and getattr(frappe.local, "login_manager", None):
-		frappe.local.login_manager.login_as(user)
-	return {"ok": True, "organizationId": member.organization}
+		from aqarpro.api.session import _sign_in
+
+		_sign_in(user)
+	else:
+		from aqarpro.api.session import keep_signed_in
+
+		keep_signed_in(user)
+	return {"ok": True, "organizationId": organization}
 
 
 def activate_invite(member, user: str, full_name: str = "") -> None:
@@ -488,6 +551,9 @@ def activate_invite(member, user: str, full_name: str = "") -> None:
 	member.user = user
 	member.full_name = full_name.strip() or member.full_name or frappe.utils.get_fullname(user)
 	member.status = "Active"
+	if member.role == "agent":
+		# Agents are invited to answer enquiries; they, or their manager, can step out of the rotation later.
+		member.available = 1
 	member.invite_token_hash = None
 	member.accepted_at = now_datetime()
 	member.revision = cint(member.revision) + 1

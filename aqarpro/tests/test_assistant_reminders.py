@@ -60,7 +60,7 @@ class TestAssistantReminders(IntegrationTestCase):
 		sent = self._sent(profile)[before:]
 		self.assertEqual(len(sent), 1)
 		self.assertIn("let's finish", sent[0])
-		self.assertIn("agency", sent[0].lower())  # the org-name question itself is repeated
+		self.assertIn("company", sent[0].lower())  # the org-name question itself is repeated
 		reminders.run()
 		self.assertEqual(len(self._sent(profile)), before + 1)
 

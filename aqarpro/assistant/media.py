@@ -15,6 +15,7 @@ from whatsapp.whatsapp.doctype.wa_message.wa_message import _get_whatsapp_client
 
 from aqarpro.ai import gateway
 from aqarpro.assistant import inbound, reply
+from aqarpro.utils import errors
 
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf"}
 MEDIA_LIMIT = 12
@@ -169,7 +170,7 @@ def _save(msg, extension: str) -> bool:
 			}
 		).insert(ignore_permissions=True)
 	except Exception:
-		frappe.log_error(
+		errors.log_failure(
 			"WhatsApp assistant media download failed",
 			reference_doctype="WA Message",
 			reference_name=msg.name,
@@ -189,7 +190,7 @@ def _transcribe(session, msg) -> bool:
 		audio, _mime = _client(msg).download_media(msg.media_id)
 		text = gateway.transcribe(provider, audio, msg.mime_type, model)
 	except Exception:
-		frappe.log_error(
+		errors.log_failure(
 			"WhatsApp assistant transcription failed", reference_doctype="WA Message", reference_name=msg.name
 		)
 		text = None

@@ -17,6 +17,7 @@ from frappe.utils import add_to_date, now_datetime, time_diff_in_seconds
 from frappe.utils.background_jobs import get_queues_timeout
 
 from aqarpro.assistant import reply
+from aqarpro.utils import errors
 from aqarpro.utils.command import safe_commit
 
 QUEUE = "whatsapp_assistant"
@@ -41,7 +42,7 @@ def on_message(doc, method=None) -> None:
 			message=doc.name,
 		)
 	except Exception:
-		frappe.log_error("WhatsApp assistant: could not queue a message")
+		errors.log_failure("WhatsApp assistant: could not queue a message")
 
 
 def _accepts(account: str | None) -> bool:
@@ -211,7 +212,7 @@ def _handle(session, batch: list[frappe._dict]) -> None:
 		dispatch(session, batch)
 	except Exception:
 		_new_snapshot()
-		frappe.log_error(
+		errors.log_failure(
 			"WhatsApp assistant turn failed",
 			reference_doctype="Aqar WhatsApp Session",
 			reference_name=session.name,
@@ -220,7 +221,7 @@ def _handle(session, batch: list[frappe._dict]) -> None:
 		try:
 			reply.send_text(session, reply.t(session, "error"))
 		except Exception:
-			frappe.log_error("WhatsApp assistant: error reply failed")
+			errors.log_failure("WhatsApp assistant: error reply failed")
 	if not session.paused:
 		session.db_set("last_seen", now_datetime(), update_modified=False)
 	safe_commit()

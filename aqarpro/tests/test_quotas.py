@@ -53,12 +53,12 @@ class TestQuotasAndOrganizations(IntegrationTestCase):
 
 	def test_downgrade_blocked_by_usage(self):
 		frappe.set_user("Administrator")
-		frappe.db.set_value("Aqar Subscription", {"organization": self.org}, "plan", frappe.db.get_value("Aqar Subscription Plan", {"plan_code": "pro"}))
+		frappe.db.set_value("Aqar Subscription", {"organization": self.org}, "plan", frappe.db.get_value("Aqar Subscription Plan", {"plan_code": "agency-professional"}))
 		frappe.set_user(self.owner)
 		prepare(self.org, "property-finder")
 		prepare(self.org, "qatar-living")
 		with self.assertRaises(AqarCapacityError):
-			apply_plan_change(organization=self.org, plan="starter")
+			apply_plan_change(organization=self.org, plan="agency-starter")
 
 	def test_seat_quota_and_last_owner(self):
 		frappe.set_user(self.owner)

@@ -23,6 +23,7 @@ SOURCE_KINDS = ("manual", "text", "document", "voice", "sample")
 MAX_MEDIA = 60
 FACT_LIMITS = {"titleEn": 140, "titleAr": 140, "descriptionEn": 12000, "descriptionAr": 12000, "propertyType": 60,
 	"city": 100, "district": 100, "permit": 100, "furnishing": 60, "latitude": 30, "longitude": 30}
+MARKET_STATUSES = frozenset({"Draft", "Published", "Under Offer", "Archived", "Rented", "Sold", "Expired"})
 
 
 def _prop_org(kwargs):
@@ -76,6 +77,9 @@ def apply_facts(doc, facts: dict) -> None:
 		doc.rental_period = RENTAL_FROM_DTO[facts["rentalFrequency"]]
 	if "ownerApproved" in facts:
 		doc.owner_approved = 1 if facts["ownerApproved"] else 0
+	if "permitExpiry" in facts:
+		raw = (facts.get("permitExpiry") or "").strip()
+		doc.moj_permit_expiry = raw or None
 	for key, (field, values) in OVERVIEW.items():
 		if key in facts:
 			if facts[key] not in ("", None, *values):
@@ -87,6 +91,11 @@ def apply_facts(doc, facts: dict) -> None:
 			errors.validation(_("Invalid amenities."))
 		doc.set("amenities", [{"amenity_name": a.strip()} for a in dict.fromkeys(amenities) if a.strip()])
 	doc.currency = doc.currency or "QAR"
+
+
+def _kind(room: str, kind: str, name: str) -> str:
+	"""A picture named \"Floor plan\" is the floor plan; portals ask for one. A PDF is never anything else."""
+	return "floor-plan" if room == "Floor plan" or name.lower().endswith(".pdf") else "image" if kind == "floor-plan" else kind
 
 
 def apply_media(doc, media: list) -> None:
@@ -112,7 +121,7 @@ def apply_media(doc, media: list) -> None:
 			rows.append({"media_id": mid or f"MEDIA-{uuid.uuid4()}", "label": name, "room": room, "kind": kind,
 				"availability": item.get("availability"), "sample_key": item.get("sampleKey"), "sort_order": i, "processing_status": "clean"})
 			continue
-		rows.append({"media_id": row.media_id or row.name, "label": name or row.label, "room": room, "kind": kind,
+		rows.append({"media_id": row.media_id or row.name, "label": name or row.label, "room": room, "kind": _kind(room, kind, row.image or ""),
 			"availability": row.availability, "sample_key": row.sample_key, "image": row.image, "is_cover": 1 if i == 0 else 0,
 			"watermarked_url": row.watermarked_url, "sort_order": i, "processing_status": row.processing_status})
 	removed = [row.image for row in existing.values() if row.image]
@@ -126,17 +135,28 @@ def facts_snapshot(doc) -> dict:
 	return property_dto(doc, history=False, publications=False)["facts"]
 
 
+def _duplicate_warning(organization: str, doc) -> str | None:
+	from aqarpro.utils.property_edits import find_possible_duplicate
+
+	other = find_possible_duplicate(organization, doc.city, doc.district, doc.moj_permit_number or "", doc.name)
+	if other:
+		return _("Possible duplicate of listing {0} (same location or permit).").format(other)
+	return None
+
+
 def commit_revision(doc, action: str, approved: bool = False, facts_changed: bool = False) -> None:
 	ctx = current()
 	if facts_changed and not approved:
 		doc.facts_reviewed = 0
 		doc.copy_reviewed = 0
+		doc.ready_to_publish = 0
 		doc.reviewed_at = None
 		if doc.lifecycle != "archived":
 			doc.lifecycle = "draft"
 	if approved:
 		doc.facts_reviewed = 1
 		doc.copy_reviewed = 1
+		doc.ready_to_publish = 1
 		doc.reviewed_at = now_datetime()
 		doc.lifecycle = "reviewed"
 	doc.revision = cint(doc.revision) + 1
@@ -173,7 +193,7 @@ def invalidate_dependents(doc) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-@org_command("property.edit")
+@org_command("property.edit", retry=True)
 def create(organization: str, client_id: str | None = None, facts: str | dict | None = None):
 	if client_id and frappe.db.exists("Aqar Property", {"client_id": client_id}):
 		existing = frappe.db.get_value("Aqar Property", {"client_id": client_id}, ["name", "organization"], as_dict=True)
@@ -198,7 +218,14 @@ def create(organization: str, client_id: str | None = None, facts: str | dict | 
 	frappe.get_doc({"doctype": "Aqar Property Revision", "organization": organization, "property": doc.name,
 		"revision": 1, "action": "Draft created", "actor": current().user}).insert(ignore_permissions=True)
 	current().audit("property-created", "Aqar Property", doc.name, 1)
-	return {"id": doc.name, "property": property_dto(doc)}
+	warnings = []
+	dup = _duplicate_warning(doc.organization, doc)
+	if dup:
+		warnings.append(dup)
+	payload = {"id": doc.name, "property": property_dto(doc)}
+	if warnings:
+		payload["warnings"] = warnings
+	return payload
 
 
 @frappe.whitelist(methods=["POST"])
@@ -239,6 +266,11 @@ def revise(name: str, expected_revision: int, changes: str | dict, action: str =
 			doc.lifecycle = "draft"
 		elif status == "reviewed" and not approved:
 			errors.validation(_("Mark the property reviewed through the approval action."))
+	if "marketStatus" in changes:
+		ms = changes["marketStatus"]
+		if ms not in MARKET_STATUSES:
+			errors.validation(_("Unknown listing status."))
+		doc.status = ms
 	if approved:
 		missing = []
 		if not (doc.title_en or "").strip():
@@ -248,13 +280,30 @@ def revise(name: str, expected_revision: int, changes: str | dict, action: str =
 		if missing:
 			errors.validation(_("Complete before approving: {0}").format(", ".join(missing)))
 
-	facts_changed = facts_snapshot(doc) != before
-	commit_revision(doc, action, approved=approved, facts_changed=facts_changed)
+	after = facts_snapshot(doc)
+	facts_changed = after != before
+	safe_only = False
+	if facts_changed:
+		from aqarpro.utils.property_edits import only_safe_fact_changes, refresh_active_job_snapshots
+
+		safe_only = only_safe_fact_changes(before, after)
+	commit_revision(doc, action, approved=approved, facts_changed=facts_changed and not safe_only)
+	if safe_only:
+		from aqarpro.utils.property_edits import refresh_active_job_snapshots
+
+		refresh_active_job_snapshots(doc)
 	if doc.lifecycle == "archived":
 		from aqarpro.api.publishing import withdraw_property_jobs
 
 		withdraw_property_jobs(doc.name, reason="Property archived")
-	return {"id": doc.name, "property": property_dto(doc)}
+	warnings = []
+	dup = _duplicate_warning(doc.organization, doc)
+	if dup:
+		warnings.append(dup)
+	payload = {"id": doc.name, "property": property_dto(doc)}
+	if warnings:
+		payload["warnings"] = warnings
+	return payload
 
 
 @frappe.whitelist(methods=["POST"])
@@ -289,7 +338,7 @@ def attach_media(name: str, expected_revision: int, file_url: str, room: str = "
 			"media_id": f"MEDIA-{uuid.uuid4()}",
 			"label": (label or os.path.basename(file_url))[:200],
 			"room": room,
-			"kind": kind,
+			"kind": _kind(room, kind, file_url),
 			"availability": "uploaded",
 			"image": file_doc.file_url,
 			"sort_order": len(doc.media or []),

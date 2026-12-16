@@ -22,7 +22,6 @@ TYPE_TO_ID = {v: k for k, v in ID_TO_TYPE.items()}
 
 PORTAL_IDS = ("property-finder", "qatar-living", "bayut-dubizzle")  # entitlement: portal-quota
 OUTBOUND_IDS = ("property-finder", "qatar-living", "bayut-dubizzle", "meta-catalog")
-PRO_OR_AGENCY_IDS = ("meta-catalog",)
 CONFIRMATION_REQUIRED_IDS = ("bayut-dubizzle",)
 
 

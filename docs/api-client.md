@@ -1,5 +1,7 @@
 # AqarPro web app → API guide
 
+**Single doc (flows + APIs + ops):** **[AQARPRO-PLATFORM-GUIDE.md](AQARPRO-PLATFORM-GUIDE.md)** — §6 is the same API catalogue in context.
+
 Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/web`) when
 `NEXT_PUBLIC_MAXPRO_DATA_MODE=frappe`.
 
@@ -47,13 +49,22 @@ Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/
 
 | Method | Notes |
 |---|---|
-| `session.get_session` (GET, guest) | user, memberships, csrfToken |
+| `session.get_session` (GET, guest) | user, memberships, default org snapshot, checklist summary, csrfToken |
 | `session.logout`, `session.select_organization(organization)` | |
-| `organizations.signup(email, full_name, password, organization_name, organization_type, country)` | guest, rate-limited; creates user, org, owner membership and Starter trial, then signs in |
+| `auth.options` (GET, guest) | which ways in are available: mobile, Google/Apple, WhatsApp number, test code |
+| `auth.start(identifier)` | guest; sends a code to a mobile or email |
+| `auth.verify(identifier, code)`, `auth.password_login(identifier, password)`, `auth.second_step(ticket, code)`, `auth.resume(ticket)` | guest; return `status`: `signed-in`, `second-step`, `enrol-second-step` or `new` (with a 30-minute `ticket`) |
+| `auth.complete(ticket, full_name, account_type, organization_name?, consents, locale, source_page)` | guest; creates the person, and the organisation for advertisers; needs terms + privacy |
+| `auth.become_advertiser(account_type, organization_name?)` | signed in |
+| `account.get_account / update_account / set_choice / add_contact / confirm_contact / set_password / sign_out_other_devices` | signed in |
+| `account.begin_two_factor / confirm_two_factor / turn_off_two_factor`, `account.list_saved / save_item / remove_item` | signed in |
+| `onboarding.get_launch_config` (GET, guest) | `launchCountry`, `policyVersion` |
+| `onboarding.get_checklist(organization)` | B11 steps, capabilities |
+| `onboarding.dismiss_checklist()` | sets `User.custom_onboarding_dismissed_at` |
 | `organizations.create_organization(name, organization_type, country)` | signed-in user becomes owner |
 | `organizations.update_profile / update_branding / update_settings / submit_verification` | `profile` permission, `revision` checked |
 | `organizations.invite_member(organization, email, role)` | `team`; reserves a seat, emails a token link, returns `inviteUrl` |
-| `organizations.get_invite(token)` / `accept_invite(token, full_name, password)` | guest; never sets a password on an existing account |
+| `organizations.get_invite(token)` / `accept_invite(token, full_name, password, consents, locale)` | guest; terms and privacy consent required, password optional; never sets a password on an existing account |
 | `organizations.change_member(member_id, revision, role, status, available)` | `team`; last-owner protection |
 | `workspace.bootstrap(organization?)` (GET) | one `DemoState`-shaped payload for the frontend store |
 
@@ -66,8 +77,11 @@ Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/
 | `property.attach_media(name, expected_revision, file_url, room, kind, label)` | after `upload_file`; EXIF/GPS stripped |
 | `property.list_properties / get_property` | |
 | `ai.generate_listing_copy(property_name, expected_revision, tone)` | 1 credit (refunded on failure); fact-only proposal |
+| `assistant.status()` | guest; `{connected}` says whether free questions work |
+| `assistant.ask(organization, messages, locale, page, task)` | any member; the last 12 messages, ending with the question. Returns `text`, `cards`, `pages` (links), `proposal` (listing text), `reply` (to a customer), `ai`, `changed`. 60 an hour; each AI answer uses one monthly assistant message. `task` is a suggested question, answered without AI when none is connected |
+| `assistant.ask_public(messages, locale, page, task)` | guest; published homes only. 40 an hour per address |
 | `publishing.get_preflight(name, destinations)` | |
-| `publishing.approve_and_queue(name, expected_revision, destinations, approved)` | one job per destination; listing and portal quotas locked |
+| `publishing.approve_and_queue(name, expected_revision, destinations, approved)` | requires verified org; one job per destination; listing and portal quotas locked |
 | `publishing.retry / cancel / acknowledge(job_id, …)` | `accepted` only via `acknowledge` (partner evidence) |
 | `feeds.get_feeds(organization)` / `feeds.rotate_feed_token(organization, destination)` | |
 | `feeds.feed?token=…&format=xml\|json\|csv` | **public partner URL**; approved snapshots only; rate-limited and logged |
@@ -96,6 +110,8 @@ Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/
 | Key | Purpose |
 |---|---|
 | `aqarpro_webhook_secret` | inbound lead webhooks and the Next `/api/enquiry` relay (`AQARPRO_WEBHOOK_SECRET`) |
+| `aqarpro_public_ai_daily_limit` | AI answers a day for all visitors together; default 500 |
+| `aqarpro_launch_country` | e.g. `QA` — restricts public signup country |
 | `stripe_webhook_secret` | Stripe webhooks |
 
 **Aqar Platform Settings** (single DocType):

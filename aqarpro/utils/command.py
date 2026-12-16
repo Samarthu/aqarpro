@@ -18,6 +18,8 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import random
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -64,6 +66,8 @@ class CommandContext:
 			outcome=outcome,
 		)
 		self.audited = True
+
+DEADLOCK_TRIES = 8
 
 
 def redact(value):
@@ -174,6 +178,20 @@ def resolve_context(organization: str | None, permission: str | None, command: s
 	)
 
 
+def retry_on_deadlock(write):
+	"""MariaDB cancels one of two people writing at the same moment. Run `write` again instead of failing them.
+	`write` must hold only database work that a rollback undoes."""
+	for attempt in range(DEADLOCK_TRIES):
+		try:
+			return write()
+		except frappe.QueryDeadlockError:
+			if attempt == DEADLOCK_TRIES - 1:
+				raise
+			frappe.db.rollback()
+			frappe.clear_messages()
+			time.sleep(random.uniform(0.05, 0.2) * (attempt + 1))
+
+
 def safe_commit():
 	"""Commit outside tests (tests run inside a rolled-back transaction)."""
 	if not frappe.flags.in_test:
@@ -205,14 +223,17 @@ def org_command(
 	*,
 	org_from: Callable[[dict], str | None] | None = None,
 	idempotent: bool = True,
+	retry: bool = False,
 ):
-	"""Decorate a whitelisted function that mutates tenant data."""
+	"""Decorate a whitelisted function that mutates tenant data.
+
+	`retry` runs the command again when two people write at the same moment (see retry_on_deadlock). Records
+	numbered from a shared series need it. Only for handlers that do nothing but database work."""
 
 	def decorator(fn):
 		command = f"{fn.__module__.rsplit('.', 1)[-1]}.{fn.__name__}"
 
-		@functools.wraps(fn)
-		def wrapper(*args, **kwargs):
+		def run(*args, **kwargs):
 			if org_from:
 				organization = org_from(kwargs)
 				if organization is None:
@@ -265,6 +286,10 @@ def org_command(
 				except frappe.DuplicateEntryError:
 					errors.conflict(_("A concurrent request with the same idempotency key is in progress."))
 			return result
+
+		@functools.wraps(fn)
+		def wrapper(*args, **kwargs):
+			return retry_on_deadlock(lambda: run(*args, **kwargs)) if retry else run(*args, **kwargs)
 
 		return wrapper
 

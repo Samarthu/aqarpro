@@ -53,12 +53,14 @@
   "longitude",
   "compliance_section",
   "moj_permit_number",
+  "moj_permit_expiry",
   "owner_approved",
   "source_section",
   "source_kind",
   "source_notes",
   "facts_reviewed",
   "copy_reviewed",
+  "ready_to_publish",
   "reviewed_at",
   "proposal_description_en",
   "proposal_description_ar",
@@ -129,7 +131,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Draft\nPublished\nArchived\nRented\nSold"
+   "options": "Draft\nPublished\nUnder Offer\nArchived\nRented\nSold\nExpired"
   },
   {
    "fieldname": "published_at",
@@ -341,6 +343,11 @@
    "label": "MOJ Permit Number"
   },
   {
+   "fieldname": "moj_permit_expiry",
+   "fieldtype": "Date",
+   "label": "MOJ Permit Expiry"
+  },
+  {
    "fieldname": "owner_approved",
    "fieldtype": "Check",
    "label": "Owner / Advertiser Approval Confirmed"
@@ -371,6 +378,11 @@
    "fieldname": "copy_reviewed",
    "fieldtype": "Check",
    "label": "Bilingual Copy Reviewed"
+  },
+  {
+   "fieldname": "ready_to_publish",
+   "fieldtype": "Check",
+   "label": "Ready to Publish"
   },
   {
    "fieldname": "reviewed_at",

@@ -9,6 +9,7 @@ from aqarpro.ai import gateway
 from aqarpro.api.organizations import accept_invite, create_organization_records, invite_member
 from aqarpro.assistant import inbound, onboarding, reply
 from aqarpro.tests.factory import incoming, make_bot_account, make_org, make_user, unique
+from aqarpro.utils.errors import AqarValidationError
 
 LOGIN_LINK = "aqarpro.api.session.whatsapp_login?key="
 
@@ -29,6 +30,10 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		patcher.start()
 		self.addCleanup(patcher.stop)
 		frappe.cache.delete_keys("aqar_wa_rate:")
+		# A developer's site may be in test mode, where no code is sent.
+		live = patch.dict(frappe.local.conf, {"assistant_test_code": None})
+		live.start()
+		self.addCleanup(live.stop)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -101,8 +106,8 @@ class TestAssistantOnboarding(IntegrationTestCase):
 	def _signup_until_code(self, name: str, email: str) -> None:
 		self.say("Hi")
 		self.tap("signup")
-		self.say(name)
 		self.tap("agency")
+		self.say(name)
 		self.say(email)
 
 	def _invite(self, expired: bool = False) -> tuple[str, str, dict]:
@@ -161,6 +166,7 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		org, _owner = make_org()
 		self.say("Hi")
 		self.tap("signup")
+		self.tap("agency")
 		out = self.say(org)
 		self.assertIn(org, out[-1].message)
 		self.assertEqual(self._session().state, "org_name")
@@ -261,6 +267,57 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		out = self.tap("buyer")
 		self.assertIn("https://app.maxpro.qa", out[-1].message)
 
+	def test_home_seeker_gets_a_sign_in_link_with_their_number(self):
+		self.say("Hi")
+		out = self.tap("buyer")
+		self.assertIn("/en/sign-in?as=seeker&mobile=" + self.phone.replace("+", "%2B"), out[-1].message)
+		self.assertEqual(self._session().state, "new")
+
+	def test_owner_is_not_asked_for_a_company(self):
+		email = f"{unique('owner')}@example.com"
+		self.say("Hi")
+		out = self.tap("signup")
+		self.assertEqual(out[-1].options, ["landlord", "agency", "developer", "property-manager"])
+		self.tap("landlord")
+		self.assertEqual(self._session().state, "email")
+		self.say(email)
+		self.say("123456")
+		session = self._session()
+		self.assertEqual((session.state, session.user), ("active", email))
+		kind = frappe.db.get_value("CRM Organization", session.organization, "custom_org_type")
+		self.assertEqual(kind, "Private Landlord")
+
+	def test_signup_records_consent_and_confirms_the_email(self):
+		email = f"{unique('consent')}@example.com"
+		self._signup_until_code(unique("Gulf Homes"), email)
+		self.say("123456")
+		rows = frappe.get_all("Aqar Consent", filters={"user": email, "granted": 1}, fields=["purpose", "source", "phone"])
+		self.assertEqual({(r.purpose, r.source, r.phone) for r in rows},
+			{("terms", "whatsapp", self.phone), ("privacy", "whatsapp", self.phone)})
+		self.assertTrue(frappe.db.get_value("User", email, "custom_email_verified"))
+
+	def test_number_signs_in_on_the_web_only_when_webhooks_are_signed(self):
+		before = frappe.db.get_single_value("WA Settings", "webhook_secret")
+		self.addCleanup(frappe.db.set_single_value, "WA Settings", "webhook_secret", before)
+		for secret, expected in ((None, None), ("meta-app-secret", True)):
+			with self.subTest(signed=bool(secret)):
+				self.phone = self._new_phone()
+				email = f"{unique('signed')}@example.com"
+				frappe.db.set_single_value("WA Settings", "webhook_secret", secret)
+				self._signup_until_code(unique("Gulf Homes"), email)
+				self.say("123456")
+				self.assertEqual(
+					frappe.db.get_value("User", email, "custom_verified_mobile"), self.phone if expected else None
+				)
+
+	def test_stop_is_stored_as_a_withdrawn_consent(self):
+		self.say("Hi")
+		self.say("stop")
+		row = frappe.db.get_value(
+			"Aqar Consent", {"phone": self.phone, "purpose": "whatsapp_contact"}, ["granted", "source"], as_dict=True
+		)
+		self.assertEqual((row.granted, row.source), (0, "whatsapp"))
+
 	def test_stop_pauses_until_start(self):
 		self.say("Hi")
 		self.say("stop")
@@ -288,13 +345,13 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		stale_id, title = self._option("link")
 		self.tap("signup")
 		out = self.say(title, reply_id=stale_id)
-		self.assertEqual(self._session().state, "org_name")
-		self.assertIn(reply.TEXTS["en"]["ask_org_name"], out[-1].message)
+		self.assertEqual(self._session().state, "org_type")
+		self.assertIn(reply.TEXTS["en"]["ask_org_type"], out[-1].message)
 
 	def test_typed_button_title_counts_as_tap(self):
 		self.say("Hi")
 		self.say("get started")
-		self.assertEqual(self._session().state, "org_name")
+		self.assertEqual(self._session().state, "org_type")
 
 	def test_linked_sender_goes_to_agent(self):
 		self._link_existing()
@@ -347,6 +404,7 @@ class TestAssistantOnboarding(IntegrationTestCase):
 	def test_agency_name_the_database_cannot_store_asks_again(self):
 		self.say("Hi")
 		self.tap("signup")
+		self.tap("agency")
 		for name in ("<b>Gulf</b>", "G" * 141):
 			out = self.say(name)
 			self.assertEqual(self._session().state, "org_name")
@@ -380,11 +438,19 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Aqar Membership", invite["id"], "status"), "Invited")
 
 	def test_accept_invite_web_path_still_works(self):
-		_org, _email, invite = self._invite()
+		_org, email, invite = self._invite()
+		token = invite["inviteUrl"].rsplit("/", 1)[1]
 		frappe.set_user("Guest")
-		accept_invite(token=invite["inviteUrl"].rsplit("/", 1)[1], password="long-password-123")
+		with self.assertRaises(AqarValidationError):
+			accept_invite(token=token)
+		accept_invite(token=token, consents={"terms": True, "privacy": True, "marketing": False})
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Aqar Membership", invite["id"], "status"), "Active")
+		user = frappe.db.get_value("User", {"email": email})
+		self.assertEqual(
+			{r.purpose: r.granted for r in frappe.get_all("Aqar Consent", {"user": user}, ["purpose", "granted"])},
+			{"terms": 1, "privacy": 1, "marketing": 0},
+		)
 
 	def test_switch_agency_sets_default_and_context(self):
 		org, owner = self._link_existing()
@@ -448,15 +514,15 @@ class TestAssistantOnboarding(IntegrationTestCase):
 
 	def test_smart_fill_skips_answered_steps(self):
 		name = unique("Gulf Homes")
-		self._smart_fill({"agency_name": name, "org_type": "broker"})
+		self._smart_fill({"agency_name": name, "org_type": "property-manager"})
 		out = self.say(f"Ahmed here from {name}, we are brokers in Doha")
 		data = reply.get_state(inbound.get_session(self.profile))
 		self.assertEqual(self._session().state, "email")
-		self.assertEqual((data.agency_name, data.org_type), (name, "broker"))
+		self.assertEqual((data.agency_name, data.org_type), (name, "property-manager"))
 		self.assertIn(reply.TEXTS["en"]["ask_email"].split("{")[0], out[-1].message)
 
 	def test_smart_fill_once_per_day(self):
-		fill = self._smart_fill({"agency_name": unique("Gulf Homes"), "org_type": "broker"})
+		fill = self._smart_fill({"agency_name": unique("Gulf Homes"), "org_type": "property-manager"})
 		self.say("Ahmed here from Gulf Homes, we are brokers in Doha")
 		self.say("cancel")
 		self.say("Ahmed here from Gulf Homes, we are brokers in Doha")
@@ -466,7 +532,7 @@ class TestAssistantOnboarding(IntegrationTestCase):
 	def test_property_in_first_message_continues_after_signup(self):
 		name = unique("Gulf Homes")
 		email = f"{unique('ahmed')}@example.com"
-		self._smart_fill({"agency_name": name, "org_type": "broker", "has_property": True})
+		self._smart_fill({"agency_name": name, "org_type": "property-manager", "has_property": True})
 		first = f"Ahmed, {name} brokerage, {email} - villa Lusail 3 bed 15k"
 		self.say(first)
 		self.assertEqual(self._session().state, "code")

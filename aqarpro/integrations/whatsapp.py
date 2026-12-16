@@ -96,6 +96,10 @@ def handle_new_lead(lead_name: str):
 			)
 		except Exception:
 			frappe.log_error(title="AqarPro WhatsApp buyer template failed")
+	elif lead.mobile_no and org:
+		from aqarpro.integrations.whatsapp_inbound import prompt_consent_session
+
+		prompt_consent_session(org, lead.mobile_no, lead.name)
 
 	lead.db_set("custom_whatsapp_notified", 1, update_modified=False)
 

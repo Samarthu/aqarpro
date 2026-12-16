@@ -302,7 +302,7 @@ def turn(session, batch: list[frappe._dict]) -> None:
 	try:
 		text = _run(session, provider, messages, state, media.new_photo_parts(session, batch))
 	except Exception:
-		frappe.log_error(
+		errors.log_failure(
 			"WhatsApp assistant model call failed",
 			reference_doctype="Aqar WhatsApp Session",
 			reference_name=session.name,
@@ -408,7 +408,7 @@ def run_tool(session, name: str, raw_args: str, state: dict) -> dict:
 			frappe.db.rollback()
 		if isinstance(exc, frappe.ValidationError | frappe.PermissionError | frappe.DoesNotExistError):
 			return {"ok": False, "error": str(exc)}
-		frappe.log_error(
+		errors.log_failure(
 			"WhatsApp assistant tool failed",
 			reference_doctype="Aqar WhatsApp Session",
 			reference_name=session.name,
@@ -791,9 +791,13 @@ def _writable_draft(session, state: dict):
 
 def _create(session, state: dict, facts: dict) -> str:
 	state["creates"] += 1
-	result = property_api.create(
-		organization=session.organization, client_id=f"wa-{state['trigger']}-{state['creates']}", facts=facts
-	)
+	name = create_draft(session.organization, f"wa-{state['trigger']}-{state['creates']}", facts)
+	session.db_set("open_property", name, update_modified=False)
+	return name
+
+
+def create_draft(organization: str, client_id: str, facts: dict) -> str:
+	result = property_api.create(organization=organization, client_id=client_id, facts=facts)
 	# Frappe fills an empty Select with its first option, so a new draft would claim "Rent" and "Monthly" that
 	# the member never said. Keep them empty until said, as _saved_facts and the summary card expect.
 	unsaid = {
@@ -803,7 +807,6 @@ def _create(session, state: dict, facts: dict) -> str:
 	}
 	if unsaid:
 		frappe.db.set_value("Aqar Property", result["id"], unsaid, update_modified=False)
-	session.db_set("open_property", result["id"], update_modified=False)
 	return result["id"]
 
 

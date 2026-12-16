@@ -33,12 +33,21 @@ from aqarpro.connectors.catalog import TYPE_TO_ID
 from aqarpro.serializers import campaign_dto, iso
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, lock_row, org_command, org_read
-from aqarpro.utils.quotas import get_plan_for_org, plan_code
+from aqarpro.utils.quotas import allowed_connector_ids, get_plan_for_org, plan_code
 from aqarpro.utils.rbac import can, is_platform_admin
 from aqarpro.utils.verification import is_verified
 from aqarpro.utils.verification import message as verification_message
 
-BUDGET_CAPS = {"starter": 500, "pro": 5000, "agency": 25000}
+BUDGET_CAPS = {
+	"starter": 500,
+	"agency-starter": 2500,
+	"agency-professional": 10000,
+	"agency": 25000,
+	"enterprise": 50000,
+	"freelancer-starter": 500,
+	"pro": 5000,
+	"freelancer-premium": 10000,
+}
 OBJECTIVES = ("enquiries", "awareness", "conversations")
 GOALS = ("enquiry", "qualified-lead", "viewing-request")
 TARGETING = ("broad-housing", "age-exclusion", "sensitive-interests")
@@ -139,8 +148,8 @@ def blockers(c: dict, p, organization: str, code: str) -> list[str]:
 		out.append("Media budget must be greater than zero.")
 	if flt(i["mediaBudget"]) + flt(i["serviceFee"]) > BUDGET_CAPS[code]:
 		out.append(f"Proposed total exceeds the {code} plan cap of QAR {BUDGET_CAPS[code]}.")
-	if code == "starter" and i["channel"] == "meta-catalog":
-		out.append("Meta ads need the Pro or Agency plan.")
+	if i["channel"] == "meta-catalog" and "meta-catalog" not in allowed_connector_ids(get_plan_for_org(organization)):
+		out.append("Meta ads need a bigger plan.")
 	if not all(i["checklist"].get(key) for key in ("housing", "factual", "rights", "providerLimitations")):
 		out.append("Confirm the ad is accurate and you have the rights to its photos.")
 	return list(dict.fromkeys(out))

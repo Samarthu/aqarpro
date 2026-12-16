@@ -6,7 +6,8 @@ import re
 import frappe
 from frappe.model.document import Document
 
-CLIENT_ID_RE = re.compile(r"^PRP-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# The web app sends the short form. The long one is from older versions and imports.
+CLIENT_ID_RE = re.compile(r"^(AQ-[0-9]{9}|PRP-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 
 
 class AqarProperty(Document):

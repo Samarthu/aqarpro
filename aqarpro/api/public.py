@@ -17,7 +17,7 @@ import frappe
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint
 
-from aqarpro.utils.quotas import ACTIVE_JOB_STATUSES
+from aqarpro.utils.quotas import ACTIVE_JOB_STATUSES, plan_docs, plan_dto
 
 PUBLIC_FIELDS = ("reference", "title_en", "title_ar", "description_en", "description_ar", "purpose", "property_type", "price_qar",
 	"rental_frequency", "furnishing", "amenities", "area_sqm", "bedrooms", "bathrooms", "city", "district", "latitude", "longitude",
@@ -58,6 +58,13 @@ def _snapshots(filters: dict, limit: int) -> list[dict]:
 def list_properties(organization: str | None = None, limit: int = 50):
 	filters = {"organization": organization} if organization else {}
 	return _snapshots(filters, min(max(cint(limit), 1), 100))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=300, seconds=60)
+def list_plans():
+	"""The plans on the pricing page, exactly as staff set them."""
+	return [plan_dto(d) for d in plan_docs(on_website=1)]
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

@@ -13,7 +13,7 @@ required_apps = ["crm", "whatsapp"]
 fixtures = [
 	{
 		"dt": "Custom Field",
-		"filters": [["name", "in", ["CRM Organization-custom_aqarpro_section", "CRM Organization-custom_org_type", "CRM Organization-custom_moj_license", "CRM Organization-custom_subscription", "CRM Organization-custom_feed_token", "CRM Lead-custom_aqarpro_section", "CRM Lead-custom_organization", "CRM Lead-custom_property", "CRM Lead-custom_source_portal", "CRM Lead-custom_external_lead_id", "CRM Lead-custom_whatsapp_notified", "CRM Lead-custom_utm_campaign", "CRM Deal-custom_aqarpro_section", "CRM Deal-custom_organization", "CRM Deal-custom_property", "CRM Deal-custom_commission_amount", "User-custom_aqarpro_section", "User-custom_default_crm_organization", "CRM Organization-custom_name_ar", "CRM Organization-custom_country", "CRM Organization-custom_business_name", "CRM Organization-custom_org_status", "CRM Organization-custom_verification_status", "CRM Organization-custom_brand_name", "CRM Organization-custom_requested_domain", "CRM Organization-custom_domain_preview", "CRM Organization-custom_settings", "CRM Organization-custom_revision", "CRM Lead-custom_stage", "CRM Lead-custom_priority", "CRM Lead-custom_qualification", "CRM Lead-custom_qualification_note", "CRM Lead-custom_reply_allowed", "CRM Lead-custom_consent_at", "CRM Lead-custom_preferred_channel", "CRM Lead-custom_source_at", "CRM Lead-custom_destination", "CRM Lead-custom_campaign", "CRM Lead-custom_attribution", "WA Message-custom_ai_reply"]]],
+		"filters": [["name", "in", ["CRM Organization-custom_aqarpro_section", "CRM Organization-custom_org_type", "CRM Organization-custom_moj_license", "CRM Organization-custom_subscription", "CRM Organization-custom_feed_token", "CRM Lead-custom_aqarpro_section", "CRM Lead-custom_organization", "CRM Lead-custom_property", "CRM Lead-custom_source_portal", "CRM Lead-custom_external_lead_id", "CRM Lead-custom_whatsapp_notified", "CRM Lead-custom_utm_campaign", "CRM Deal-custom_aqarpro_section", "CRM Deal-custom_organization", "CRM Deal-custom_property", "CRM Deal-custom_commission_amount", "User-custom_aqarpro_section", "User-custom_default_crm_organization", "User-custom_onboarding_dismissed_at", "User-custom_email_verified", "User-custom_email_verification_key", "User-custom_current_email", "User-custom_verified_mobile", "User-custom_two_factor_enabled", "User-custom_recovery_codes", "User-custom_google_sub", "User-custom_apple_sub", "CRM Lead-custom_first_response_due", "CRM Organization-custom_name_ar", "CRM Organization-custom_country", "CRM Organization-custom_business_name", "CRM Organization-custom_org_status", "CRM Organization-custom_verification_status", "CRM Organization-custom_brand_name", "CRM Organization-custom_requested_domain", "CRM Organization-custom_domain_preview", "CRM Organization-custom_settings", "CRM Organization-custom_revision", "CRM Lead-custom_stage", "CRM Lead-custom_priority", "CRM Lead-custom_qualification", "CRM Lead-custom_qualification_note", "CRM Lead-custom_reply_allowed", "CRM Lead-custom_consent_at", "CRM Lead-custom_preferred_channel", "CRM Lead-custom_source_at", "CRM Lead-custom_destination", "CRM Lead-custom_campaign", "CRM Lead-custom_attribution", "WA Message-custom_ai_reply"]]],
 	},
 ]
 
@@ -59,7 +59,7 @@ add_to_apps_screen = [
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-# doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {"CRM Organization": "public/js/crm_organization.js"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_kanban_js = {"doctype" : "public/js/doctype_kanban.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -201,14 +201,22 @@ has_permission = {
 	"CRM Lead": "aqarpro.permissions.org_scoped.crm_lead_has_permission",
 }
 
+on_login = "aqarpro.utils.two_factor.enforce"
+
 # Document Events
 # ---------------
 # Hook on document methods and events
 
 doc_events = {
+	"User": {
+		"validate": "aqarpro.utils.identity.keep_current_email",
+	},
 	"CRM Organization": {
 		"before_insert": "aqarpro.integrations.crm_organization.ensure_feed_token",
-		"validate": "aqarpro.integrations.crm_organization.ensure_feed_token",
+		"validate": [
+			"aqarpro.integrations.crm_organization.ensure_feed_token",
+			"aqarpro.integrations.crm_organization.protect_review_fields",
+		],
 	},
 	"CRM Lead": {
 		"validate": "aqarpro.integrations.crm_organization.validate_crm_lead",
@@ -218,6 +226,7 @@ doc_events = {
 		"validate": "aqarpro.utils.quotas.validate_connector_config",
 	},
 	"WA Message": {
+		"on_submit": "aqarpro.integrations.whatsapp_inbound.handle_incoming",
 		"after_insert": "aqarpro.assistant.inbound.on_message",
 	},
 }
@@ -326,3 +335,5 @@ scheduler_events = {
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+# A cache clear (any rename or migrate does one) must not drop codes people are typing, nor forget wrong tries.
+persistent_cache_keys = ["aqar_code", "aqar_auth_", "aqar_2fa_", "aqar_password_", "aqar_oauth", "aqar_new_org", "aqar_wa_"]

@@ -727,6 +727,8 @@ class TestAssistantAgent(AgentTestCase):
 				"Verified permit and advertiser approval",
 				"Human review",
 				"At least three categorized media assets",
+				"Permit number (required for this portal)",
+				"Permit expiry date",
 				"Floor plan",
 				"Connector setup missing",
 			],

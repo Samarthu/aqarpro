@@ -40,6 +40,7 @@ DISTRICTS = {
 	"Ain Khalid": ("عين خالد", "Doha", ()),
 	"Al Mirqab": ("المرقاب", "Doha", ()),
 	"Umm Ghuwailina": ("أم غويلينة", "Doha", ()),
+	"Al Gharrafa": ("الغرافة", "Al Rayyan", ("Gharafa", "Al Gharafa")),
 	"Fox Hills": ("فوكس هيلز", "Lusail", ()),
 	"Lusail Marina": ("مارينا لوسيل", "Lusail", ("Marina District", "لوسيل مارينا")),
 	"Al Erkyah": ("العركية", "Lusail", ("Erkiyah",)),

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import base64
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import frappe
 import requests
@@ -40,7 +40,7 @@ class Provider:
 	kind: str  # template | openai-compatible
 	base_url: str = ""
 	model: str = "template-1"
-	api_key: str = ""
+	api_key: str = field(default="", repr=False)
 
 
 def resolve_provider(organization: str) -> Provider:
@@ -56,9 +56,10 @@ def resolve_provider(organization: str) -> Provider:
 
 def platform_provider() -> Provider:
 	"""The provider in Aqar Platform Settings, never an organization's own connector."""
+	# None, not a row of empty values, on a site where none of these was ever saved.
 	settings = frappe.db.get_value(
 		"Aqar Platform Settings", None, ["ai_provider", "ai_base_url", "ai_model"], as_dict=True
-	)
+	) or frappe._dict()
 	if settings.ai_provider == "openai-compatible":
 		key = get_decrypted_password(
 			"Aqar Platform Settings", "Aqar Platform Settings", "ai_api_key", raise_exception=False
@@ -241,7 +242,7 @@ def run(organization: str, user: str, kind: str, doc, fn, credits: int = 1) -> t
 	except Exception as exc:  # noqa: BLE001
 		refund_ai_credits(organization, credits)
 		frappe.db.set_value("Aqar AI Request Log", log.name, {"status": "refunded", "error": str(exc)[:500]})
-		frappe.log_error("AqarPro AI request failed")
+		errors.log_failure("AqarPro AI request failed")
 		if isinstance(exc, frappe.ValidationError):
 			raise
 		errors.unavailable(_("The AI provider could not complete this request. No credit was used."))

@@ -13,6 +13,7 @@ from frappe.utils import add_to_date, now_datetime
 from frappe.utils.background_jobs import get_queues_timeout
 
 from aqarpro.assistant import inbound, onboarding, reply
+from aqarpro.utils import errors
 
 QUIET_HOURS = 2
 WINDOW_HOURS = 22
@@ -41,7 +42,7 @@ def run() -> None:
 			remind(frappe.get_doc("Aqar WhatsApp Session", name))
 		except Exception:
 			frappe.db.rollback()
-			frappe.log_error("WhatsApp assistant: reminder failed", reference_doctype="Aqar WhatsApp Session", reference_name=name)
+			errors.log_failure("WhatsApp assistant: reminder failed", reference_doctype="Aqar WhatsApp Session", reference_name=name)
 
 
 def remind(session) -> bool:

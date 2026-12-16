@@ -59,7 +59,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "queued\nin-feed\naccepted\nrejected\nblocked\nretry-wait\ncancelled\nwithdrawn",
+   "options": "queued\nin-feed\naccepted\nrejected\nblocked\npending_verification\nretry-wait\ncancelled\nwithdrawn",
    "reqd": 1,
    "default": "queued",
    "in_list_view": 1,

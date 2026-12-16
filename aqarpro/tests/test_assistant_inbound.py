@@ -3,6 +3,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
+from frappe.utils.background_jobs import get_queues_timeout
 
 from aqarpro.assistant import inbound, reply
 from aqarpro.tests.factory import incoming, make_bot_account, make_wa_account
@@ -38,7 +39,8 @@ class TestAssistantInbound(IntegrationTestCase):
 		self.enqueue.assert_called_once()
 		self.assertEqual(self.enqueue.call_args.args[0], "aqarpro.assistant.inbound.process")
 		kwargs = self.enqueue.call_args.kwargs
-		self.assertEqual(kwargs["queue"], "whatsapp_assistant")
+		# The bot has a worker queue of its own where the bench defines one, and shares `long` elsewhere.
+		self.assertEqual(kwargs["queue"], "whatsapp_assistant" if "whatsapp_assistant" in get_queues_timeout() else "long")
 		self.assertTrue(kwargs["enqueue_after_commit"])
 		self.assertEqual(kwargs["profile"], msg.to)
 

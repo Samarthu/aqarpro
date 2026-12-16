@@ -11,17 +11,22 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
-import secrets
+from urllib.parse import urlencode
 
 import frappe
 from frappe.utils import add_to_date, get_datetime, get_fullname, now_datetime, validate_email_address
 
 from aqarpro.ai import gateway
-from aqarpro.api.organizations import _create_user, activate_invite, create_organization_records
+from aqarpro.api.auth import create_person
+from aqarpro.api.organizations import activate_invite, create_organization_records
+from aqarpro.api.auth import own_name
 from aqarpro.api.session import make_login_link
 from aqarpro.assistant import inbound, reply
 from aqarpro.assistant.reply import get_state, t, update_state
+from aqarpro.serializers import OWNER_ORG_TYPES
+from aqarpro.utils import errors, identity, one_time_code
 from aqarpro.utils.command import safe_commit, write_audit
+from aqarpro.utils.consent import launch_country, record_consent
 from aqarpro.utils.rbac import is_platform_admin
 from aqarpro.utils.tenant import clear_membership_cache
 
@@ -47,12 +52,16 @@ COMMANDS = {
 	"start": ("start", "ابدأ", "استئناف"),
 	"cancel": ("cancel", "إلغاء"),
 }
+# In the order people are most likely to need them; independent brokers are closed at launch.
+ORG_TYPES = ("landlord", "agency", "developer", "property-manager")
+CONSENT_PAGE = "whatsapp"
 NO_CODE = {"code_hash": None, "code_expires": None}
 DECIDE_OPTIONS = {"existing": ("existing", "create"), "invite": ("join", "not_now")}
 SYSTEM_SMART_FILL = (
 	"You read the first WhatsApp message someone sent to AqarPro, a Qatar real-estate listing platform. "
 	"Return a JSON object with only the keys the message clearly answers: agency_name (their agency or "
-	'company name, as written), org_type ("agency", "broker" or "landlord"), has_account (true only if '
+	'company name, as written), org_type ("agency", "landlord" for an owner listing their own property, '
+	'"developer" or "property-manager"), has_account (true only if '
 	"they say they already use AqarPro) and has_property (true only if they describe a property they want "
 	"to list, not one they are looking for). Return {} when unsure."
 )
@@ -110,6 +119,15 @@ def _run_command(session, command: str) -> bool:
 		)
 	elif command == "stop":
 		session.db_set("paused", 1, update_modified=False)
+		# The same record as the choice on the web account page, so STOP here turns it off there (B6).
+		record_consent(
+			purpose="whatsapp_contact",
+			granted=False,
+			source="whatsapp",
+			user=session.user,
+			phone=_phone(session) or None,
+			source_page=CONSENT_PAGE,
+		)
 		reply.send_text(session, t(session, "paused"))
 	elif command == "start":
 		_greet(session, t(session, "resumed") if active else None)
@@ -201,10 +219,10 @@ def _step_new(session, batch) -> None:
 	choice = _choice(session, batch[-1], ("signup", "link", "buyer"))
 	text = _texts(batch)
 	if choice == "buyer":
-		reply.send_text(session, t(session, "buyer", url=_site_url()))
+		reply.send_text(session, t(session, "buyer", url=_seeker_link(session)))
 		return
 	if choice:
-		_move(session, "org_name" if choice == "signup" else "email", mode=choice)
+		_move(session, "org_type" if choice == "signup" else "email", mode=choice)
 	elif len(text) > SMART_FILL_MIN_CHARS and _apply_fill(session, smart_fill(session, text), batch):
 		return
 	_ask(session)
@@ -218,7 +236,7 @@ def smart_fill(session, text: str) -> dict:
 	try:
 		out, _usage = gateway._chat_json(provider, SYSTEM_SMART_FILL, {"text": text[:2000]})
 	except Exception:
-		frappe.log_error("WhatsApp assistant smart fill failed")
+		errors.log_failure("WhatsApp assistant smart fill failed")
 		return {}
 	if not isinstance(out, dict):
 		return {}
@@ -226,7 +244,7 @@ def smart_fill(session, text: str) -> dict:
 	name = " ".join(str(out.get("agency_name") or "").split())
 	if 2 <= len(name) <= MAX_ORG_NAME and not re.search("[<>]", name):
 		fill["agency_name"] = name
-	if out.get("org_type") in ("agency", "broker", "landlord"):
+	if out.get("org_type") in ORG_TYPES:
 		fill["org_type"] = out["org_type"]
 	emails = set(EMAIL_RE.findall(text.lower()))
 	email = emails.pop() if len(emails) == 1 else ""
@@ -246,10 +264,10 @@ def _apply_fill(session, fill: dict, batch) -> bool:
 	mode = "link" if fill.get("has_account") else "signup"
 	answers = {} if mode == "link" else {key: fill[key] for key in ("agency_name", "org_type") if key in fill}
 	data = update_state(session, mode=mode, **answers)
-	if mode == "signup" and not data.agency_name:
-		_move(session, "org_name")
-	elif mode == "signup" and not data.org_type:
+	if mode == "signup" and not data.org_type:
 		_move(session, "org_type")
+	elif mode == "signup" and not _has_name(data):
+		_move(session, "org_name")
 	elif fill.get("email") and not send_code(session, fill["email"]):
 		_move(session, "code")
 	else:
@@ -270,16 +288,28 @@ def _step_org_name(session, batch) -> None:
 	elif frappe.db.exists("CRM Organization", name):
 		_ask(session, t(session, "org_name_taken", name=name))
 	else:
-		_move(session, "org_type", agency_name=name)
-		_ask(session)
+		_ask_email_or_finish(session, update_state(session, agency_name=name))
 
 
 def _step_org_type(session, batch) -> None:
-	kind = _choice(session, batch[-1], ("agency", "broker", "landlord"))
+	kind = _choice(session, batch[-1], ORG_TYPES)
 	if not kind:
 		_ask(session)
 		return
 	data = update_state(session, org_type=kind)
+	if _has_name(data):
+		_ask_email_or_finish(session, data)
+	else:
+		_move(session, "org_name")
+		_ask(session)
+
+
+def _has_name(data) -> bool:
+	"""Owners list in their own name, so only companies are asked for one."""
+	return bool(data.agency_name) or data.org_type == "landlord"
+
+
+def _ask_email_or_finish(session, data) -> None:
 	if data.verified_email:
 		_finish_signup(session, data.verified_email)
 		return
@@ -341,10 +371,10 @@ def _step_decide(session, batch) -> None:
 	elif choice == "retry_email":
 		_move(session, "email", mode="link")
 		_ask(session)
-	elif choice == "create" and data.agency_name and data.org_type:
+	elif choice == "create" and data.org_type and _has_name(data):
 		_finish_signup(session, data.verified_email)
 	elif choice == "create":
-		_move(session, "org_name", mode="signup")
+		_move(session, "org_type", mode="signup")
 		_ask(session)
 	else:
 		_ask(session)
@@ -366,7 +396,8 @@ def _ask(session, note: str | None = None) -> None:
 	if session.state == "org_name":
 		_prompt(session, note, t(session, "ask_org_name"))
 	elif session.state == "org_type":
-		_prompt(session, note, t(session, "ask_org_type"), ("agency", "broker", "landlord"))
+		rows = [(kind, t(session, f"btn_{kind}")) for kind in ORG_TYPES]
+		reply.send_list(session, _join(note, t(session, "ask_org_type")), rows)
 	elif session.state == "email":
 		_prompt(session, note, t(session, "ask_email", terms=_terms_url(session)))
 	elif session.state == "code":
@@ -381,7 +412,7 @@ def _ask(session, note: str | None = None) -> None:
 		org = _org_title(data.existing_org)
 		buttons = [
 			("existing", t(session, "btn_existing", org=org)),
-			("create", t(session, "btn_create_named", agency=data.agency_name)),
+			("create", t(session, "btn_create_named", agency=data.agency_name) if data.agency_name else t(session, "btn_create")),
 		]
 		reply.send_buttons(session, _join(note, t(session, "existing_choice", org=org)), buttons)
 	elif session.state == "decide":
@@ -441,7 +472,8 @@ def send_code(session, email: str) -> str | None:
 		{"code_hash": _code_hash(session.name, email, code), "code_expires": expires}, update_modified=False
 	)
 	update_state(session, email=email)
-	if not _email(
+	# In test mode the code is fixed and nothing is sent, the same as on the website.
+	if not one_time_code.test_code() and not _email(
 		email, t(session, "code_email_subject"), t(session, "code_email_body", code=code), redact=True
 	):
 		return "email_failed"
@@ -479,10 +511,7 @@ def _digits(text: str) -> str:
 
 
 def _new_code() -> str:
-	# TEMP: remove before pushing. Fixed code for local WhatsApp tests (developer mode + site config only).
-	if frappe.conf.developer_mode and frappe.conf.get("assistant_test_code"):
-		return str(frappe.conf.assistant_test_code)
-	return f"{secrets.randbelow(10**6):06d}"
+	return one_time_code.new_code()
 
 
 def _code_hash(session_name: str, email: str, code: str) -> str:
@@ -559,7 +588,7 @@ def _join_invite(session, data) -> None:
 		return
 	member = frappe.get_doc("Aqar Membership", data.invite)
 	name = member.full_name or _profile_name(session) or member.email
-	user = _user_for(member.email) or _create_user(member.email, name, frappe.generate_hash(length=32))
+	user = _user_for(member.email) or create_person(email=member.email, full_name=name, locale=session.language or "en")
 	activate_invite(member, user)
 	_link_and_welcome(session, user, member.organization)
 
@@ -584,24 +613,35 @@ def _reverified(session, carry: list[str] | None) -> None:
 
 def _finish_signup(session, email: str) -> None:
 	data = get_state(session)
-	if frappe.db.exists("CRM Organization", data.agency_name):
+	if data.agency_name and frappe.db.exists("CRM Organization", data.agency_name):
 		_move(session, "org_name")
 		_ask(session, t(session, "org_name_taken", name=data.agency_name))
 		return
-	user = _user_for(email) or _create_user(
-		email, _profile_name(session) or email, frappe.generate_hash(length=32)
+	user = _user_for(email) or create_person(
+		email=email, full_name=_profile_name(session) or email, locale=session.language or "en"
 	)
-	phone = frappe.db.get_value("WA Profile", session.wa_profile, "phone_number")
+	phone = _phone(session)
 	organization = create_organization_records(
 		user=user,
 		email=email,
 		full_name=get_fullname(user),
-		name=data.agency_name,
+		name=data.agency_name or own_name(get_fullname(user)),
 		name_ar="",
 		organization_type=data.org_type,
-		country=country_from_phone(phone),
+		country=launch_country() or country_from_phone(phone),
 	)
-	role = "owner" if data.org_type == "agency" else data.org_type
+	# The email step says that continuing accepts both, with links; the answer to it is the code just entered.
+	for purpose in ("terms", "privacy"):
+		record_consent(
+			purpose=purpose,
+			granted=True,
+			source="whatsapp",
+			user=user,
+			phone=phone or None,
+			organization=organization,
+			source_page=CONSENT_PAGE,
+		)
+	role = "owner" if data.org_type in OWNER_ORG_TYPES else data.org_type
 	write_audit(
 		organization=organization,
 		actor=user,
@@ -613,7 +653,7 @@ def _finish_signup(session, email: str) -> None:
 		note="via WhatsApp",
 	)
 	link(session, user, organization)
-	text = t(session, "created", org=data.agency_name, link=_login_link(session))
+	text = t(session, "created", org=_org_title(organization), link=_login_link(session))
 	_welcome(session, text, "hint_first", data.carry)
 
 
@@ -644,8 +684,10 @@ def _continue(session, names: list[str]) -> None:
 
 
 def link(session, user: str, organization: str) -> None:
-	"""Bind this number to a verified user; never writes User.mobile_no (unique, and used by lead alerts)."""
+	"""Bind this number to a user whose email was just confirmed with a code."""
 	now = now_datetime()
+	identity.mark_verified(user, "email", frappe.db.get_value("User", user, "email"))
+	_confirm_number(user, _phone(session))
 	session.db_set(
 		{
 			"user": user,
@@ -670,6 +712,16 @@ def link(session, user: str, organization: str) -> None:
 		t(session, "linked_email_subject"),
 		t(session, "linked_email_body", last4=_phone(session)[-4:]),
 	)
+
+
+def _confirm_number(user: str, phone: str) -> None:
+	"""A WhatsApp sender owns the number, so it can also sign them in on the web. That holds only while Meta's
+	signature is checked: without WA Settings > Webhook Secret anybody could post as any number."""
+	if not phone or not frappe.db.get_single_value("WA Settings", "webhook_secret"):
+		return
+	if frappe.db.get_value("User", user, "custom_verified_mobile") or identity.find_user("mobile", phone):
+		return
+	identity.mark_verified(user, "mobile", phone, contact=False)
 
 
 def country_from_phone(phone: str) -> str:
@@ -742,7 +794,7 @@ def _email(recipient: str, subject: str, message: str, redact: bool = False) -> 
 			redact_message_after_send=redact,
 		)
 	except Exception:
-		frappe.log_error("WhatsApp assistant email failed")
+		errors.log_failure("WhatsApp assistant email failed")
 		return False
 	return True
 
@@ -786,6 +838,12 @@ def _site_url() -> str:
 	return (
 		frappe.db.get_single_value("Aqar Platform Settings", "public_site_url") or "http://localhost:3000"
 	).rstrip("/")
+
+
+def _seeker_link(session) -> str:
+	"""Opens the web sign-in with this number filled in; the code it sends proves the number (REG-06)."""
+	query = urlencode({"as": "seeker", "mobile": _phone(session), "next": f"/{_lang(session)}/properties"})
+	return f"{_site_url()}/{_lang(session)}/sign-in?{query}"
 
 
 def _lang(session) -> str:

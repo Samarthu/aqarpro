@@ -8,6 +8,7 @@
   "method",
   "cursor",
   "fallback_agent",
+  "first_response_minutes",
   "unavailable_agents"
  ],
  "fields": [
@@ -41,6 +42,12 @@
    "fieldtype": "Link",
    "label": "Fallback Agent",
    "options": "User"
+  },
+  {
+   "fieldname": "first_response_minutes",
+   "fieldtype": "Int",
+   "label": "First Response Target (minutes)",
+   "default": "60"
   },
   {
    "fieldname": "unavailable_agents",

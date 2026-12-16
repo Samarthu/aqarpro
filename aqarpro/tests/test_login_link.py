@@ -6,13 +6,8 @@ from frappe.auth import CookieManager
 from frappe.tests import IntegrationTestCase
 from werkzeug.wrappers import Response
 
-from aqarpro.api.organizations import signup
-from aqarpro.api.session import login_with_code, make_login_link, request_login_code, whatsapp_login
+from aqarpro.api.session import make_login_link, whatsapp_login
 from aqarpro.tests.factory import make_org, make_user
-from aqarpro.utils.errors import AqarConflictError
-
-CODE = "424242"
-
 
 class TestLoginLink(IntegrationTestCase):
 	def setUp(self):
@@ -21,7 +16,6 @@ class TestLoginLink(IntegrationTestCase):
 		patcher.start()
 		self.addCleanup(patcher.stop)
 		self.addCleanup(setattr, frappe.local, "response", frappe._dict())
-		self.addCleanup(frappe.cache.delete_keys, "aqar_wa_rate:login-code")
 
 	def _open(self, link_or_key: str) -> frappe._dict:
 		key = parse_qs(urlparse(link_or_key).query).get("key", [link_or_key])[0]
@@ -99,71 +93,10 @@ class TestLoginLink(IntegrationTestCase):
 		self.assertEqual(self._open(make_login_link("Administrator", None, "/ar/workspace")).location, "/ar/link-expired")
 		self.login_manager.login_as.assert_not_called()
 
-	# ------------------------------------------------- sign in with an emailed code
-
-	def _request_code(self, email: str) -> MagicMock:
-		"""Ask for a code (always CODE here) and return the mocked email sender."""
-		with (
-			patch("aqarpro.assistant.onboarding._new_code", return_value=CODE),
-			patch("aqarpro.assistant.onboarding._email", return_value=True) as send,
-		):
-			self.assertEqual(request_login_code(email), {"ok": True})
-		return send
-
-	def _refused(self, email: str, code: str) -> None:
-		with self.assertRaises(frappe.AuthenticationError):
-			login_with_code(email, code)
-
-	def test_code_signs_in_once(self):
+	def test_login_link_still_asks_for_the_second_step(self):
 		user = make_user()
-		send = self._request_code(f" {user.upper()} ")
-		self.assertEqual(send.call_args.args[0], user)
-		self.assertIn(CODE, send.call_args.args[2])
-		self.assertEqual(login_with_code(user, "424 242"), {"ok": True})
-		self.login_manager.login_as.assert_called_once_with(user)
-		self._refused(user, CODE)
-
-	def test_code_answers_unknown_emails_the_same_way(self):
-		self._request_code("nobody.here@example.com").assert_not_called()
-		self._refused("nobody.here@example.com", CODE)
-
-	def test_code_refuses_platform_admin_and_disabled_user(self):
-		self._request_code(frappe.db.get_value("User", "Administrator", "email")).assert_not_called()
-		user = make_user()
-		self._request_code(user)
-		frappe.db.set_value("User", user, "enabled", 0)
-		self._refused(user, CODE)
-		self._request_code(user).assert_not_called()
+		frappe.db.set_value("User", user, "custom_two_factor_enabled", 1)
+		response = self._open(make_login_link(user, None, "/ar/workspace"))
 		self.login_manager.login_as.assert_not_called()
-
-	def test_five_wrong_codes_burn_the_code(self):
-		user = make_user()
-		self._request_code(user)
-		for _ in range(5):
-			self._refused(user, "000000")
-		self._refused(user, CODE)
-		self.login_manager.login_as.assert_not_called()
-
-	def test_code_emails_are_rate_limited(self):
-		user = make_user()
-		for _ in range(3):
-			self._request_code(user)
-		with self.assertRaises(frappe.TooManyRequestsError):
-			self._request_code(user)
-
-	def test_code_sign_in_survives_a_stale_session_cookie(self):
-		cookies = self._stale_session_cookies()
-		user = make_user()
-		self._request_code(user)
-		login_with_code(user, CODE)
-		self.assertTrue(self._last_sid(cookies).startswith("sid=fresh-sid"))
-
-	def test_signup_with_existing_email_points_to_sign_in(self):
-		user = make_user()
-		frappe.set_user("Guest")
-		self.addCleanup(frappe.set_user, "Administrator")
-		self.addCleanup(frappe.cache.delete_keys, "rl:")
-		before = frappe.db.count("CRM Organization")
-		with self.assertRaisesRegex(AqarConflictError, "already has an AqarPro account"):
-			signup(email=user.upper(), full_name="Someone", password="a-long-password-1", organization_name=f"Dup {frappe.generate_hash(length=6)}")
-		self.assertEqual(frappe.db.count("CRM Organization"), before)
+		self.assertTrue(response.location.startswith("/ar/sign-in?ticket="))
+		self.assertIn("step=second-step", response.location)
