@@ -9,16 +9,16 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from aqarpro.utils import identity, one_time_code
+from aqarpro.utils import errors, identity, one_time_code
 from aqarpro.utils.capabilities import organization_capabilities, org_dto_type
-from aqarpro.utils.command import org_read
-from aqarpro.utils.consent import launch_country, latest_consent
+from aqarpro.utils.command import current, org_command, org_read
+from aqarpro.utils.consent import POLICY_VERSION, REQUIRED_SIGNUP, accepted_terms, launch_country, record_consent
 
 
 CHECKLIST_STEP_LINKS = {
 	"contacts": "/account",
 	"profile": "/workspace/organization",
-	"consent": "/workspace/organization",
+	"consent": "/workspace/setup",
 	"plan": "/workspace/billing",
 	"verification": "/workspace/verification",
 	"property": "/workspace/inventory/new",
@@ -36,7 +36,7 @@ def build_checklist(organization: str, user: str) -> dict:
 	org = frappe.get_doc("CRM Organization", organization)
 	dto_type = org_dto_type(organization)
 	profile_done = bool(org.organization_name and org.get("custom_org_type") and org.get("custom_country"))
-	consent_done = latest_consent(user=user, organization=organization, purpose="terms") is True
+	consent_done = accepted_terms(user, organization)
 	plan_done = bool(frappe.db.exists("Aqar Subscription", {"organization": organization}))
 	verification = org.get("custom_verification_status") or "verification-pending"
 	verification_done = verification in ("submitted", "verified")
@@ -89,13 +89,27 @@ def build_checklist(organization: str, user: str) -> dict:
 
 @frappe.whitelist(allow_guest=True)
 def get_launch_config():
-	return {"launchCountry": launch_country(), "policyVersion": "2026-01"}
+	return {"launchCountry": launch_country(), "policyVersion": POLICY_VERSION}
 
 
 @frappe.whitelist()
 @org_read
 def get_checklist(organization: str):
 	return build_checklist(organization, frappe.session.user)
+
+
+@frappe.whitelist(methods=["POST"])
+@org_command()
+def accept_terms(organization: str, source_page: str = ""):
+	"""For people who joined before acceptance was recorded, or whose company came later. Always their own answer:
+	the person is the one signed in, never an argument."""
+	ctx = current()
+	if not ctx.membership:
+		errors.forbidden(_("Only a member of this organization can accept its terms."))
+	if not accepted_terms(ctx.user, organization):
+		for purpose in sorted(REQUIRED_SIGNUP):
+			record_consent(purpose=purpose, granted=True, source="account", user=ctx.user, organization=organization, source_page=source_page)
+	return build_checklist(organization, ctx.user)
 
 
 @frappe.whitelist(methods=["POST"])

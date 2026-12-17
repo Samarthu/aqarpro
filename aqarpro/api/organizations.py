@@ -29,7 +29,7 @@ from aqarpro.utils import errors, identity
 from aqarpro.utils.consent import assert_launch_country, record_consent, validate_signup_consents
 from aqarpro.utils.command import current, org_command, retry_on_deadlock, safe_commit
 from aqarpro.utils.quotas import FIRST_PLAN, plan_audience, reserve_seat
-from aqarpro.utils.rbac import ROLES, is_platform_admin
+from aqarpro.utils.rbac import TEAM_ROLES, is_platform_admin
 
 COUNTRIES = ("QA", "AE", "SA")
 INVITE_DAYS = 7
@@ -208,6 +208,11 @@ def update_profile(
 	_check_revision(doc, revision)
 	if organization_type not in ORG_TYPE_FROM_DTO or country not in COUNTRIES:
 		errors.validation(_("Check organization type and country."))
+	# What is closed at launch stays closed here too. A company that already has the value keeps it.
+	if organization_type in SIGNUP_BLOCKED_ORG_TYPES and ORG_TYPE_FROM_DTO[organization_type] != doc.custom_org_type:
+		errors.validation(_("Independent broker accounts are not open yet."))
+	if country != doc.custom_country:
+		assert_launch_country(country)
 	doc.organization_name = _text(name, _("Organization name"))
 	doc.custom_name_ar = _text(name_ar, _("Arabic name"), required=False)
 	doc.custom_org_type = ORG_TYPE_FROM_DTO[organization_type]
@@ -250,10 +255,12 @@ def update_settings(organization: str, revision: int, settings: str | dict):
 	settings = frappe.parse_json(settings) if isinstance(settings, str) else settings
 	if not isinstance(settings, dict) or settings.get("locale") not in ("en", "ar"):
 		errors.validation(_("Invalid organization preference."))
+	number = settings.get("publicWhatsapp", frappe.parse_json(doc.custom_settings or "{}").get("publicWhatsapp"))
 	clean = {
 		"approvalRequired": bool(settings.get("approvalRequired")),
 		"leadNotifications": bool(settings.get("leadNotifications")),
 		"locale": settings["locale"],
+		"publicWhatsapp": identity.clean_mobile(str(number), _("Enter a valid WhatsApp number.")) if number else "",
 	}
 	doc.custom_settings = json.dumps(clean)
 	_bump(doc)
@@ -423,7 +430,7 @@ def _invite_url(token: str) -> str:
 def invite_member(organization: str, email: str, role: str, full_name: str = ""):
 	ctx = current()
 	email = validate_email_address((email or "").strip().lower(), throw=True)
-	if role not in ROLES:
+	if role not in TEAM_ROLES:
 		errors.validation(_("Choose a valid member role."))
 	if role == "owner" and ctx.role not in ("owner", "super-admin"):
 		errors.forbidden(_("Only an owner can invite owners."))
@@ -576,7 +583,7 @@ def change_member(member_id: str, revision: int, role: str, status: str, availab
 	if cint(revision) != cint(member.revision):
 		errors.conflict(_("Membership changed. Reload."))
 	status = MEMBER_STATUS_FROM_DTO.get(status, status)
-	if role not in ROLES or status not in ("Invited", "Active", "Suspended"):
+	if role not in (*TEAM_ROLES, member.role) or status not in ("Invited", "Active", "Suspended"):
 		errors.validation(_("Invalid role or membership status."))
 	if status == "Active" and not member.user:
 		errors.validation(_("The member must accept the invitation before activation."))

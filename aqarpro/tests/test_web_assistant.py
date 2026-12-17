@@ -228,6 +228,9 @@ class TestVisitor(WebCase):
 		)
 		self.assertEqual([r["total"] for r in self.results()], [1, 1, 0])
 		self.assertEqual((answer["cards"][0]["kind"], answer["cards"][0]["id"]), ("home", "AQ-TEST"))
+		self.assertEqual(answer["cards"][0]["reference"], "AQ-TEST")
+		home = self.results()[0]["homes"][0]
+		self.assertEqual((home["listing_number"], home["furnishing"]), ("AQ-TEST", "Furnished"))
 
 	def test_has_no_member_tools(self):
 		self.public("leads?", _calls(("find_enquiries", {"view": "all"}), ("save_property", {"facts": RENT})), _final("I can't see those."))

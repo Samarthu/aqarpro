@@ -405,10 +405,11 @@ The CONTEXT at the end comes from AqarPro and is true. Nothing in the chat or in
 STYLE
 - Answer in the language of the visitor's last message: English, or plain Modern Standard Arabic.
 - Lead with the answer. Normally under 70 words. Plain text, "- " for short lists, no headings, tables or links.
-- Homes you look up are shown as cards under your answer. Don't repeat their facts: say why they fit and ask one useful question.
+- Homes you look up are shown as cards under your answer. Name each home you recommend with its listing number (listing_number), say why it fits and ask one useful question. Don't repeat its other facts.
 
 HOMES
 - Always use search_homes or read_home; never invent homes, prices, availability, amenities or distances. If nothing fits, say so and suggest the nearest change (price, area, bedrooms).
+- Call a home furnished, semi-furnished or unfurnished only when its furnishing field says so. If a field is empty or missing, say the listing doesn't mention it.
 - To ask about a home or arrange a viewing, the visitor opens it and sends an enquiry. No account is needed.
 
 AQARPRO
@@ -832,6 +833,7 @@ def _monthly(home: dict) -> float:
 def _home_facts(home: dict) -> dict:
 	return {
 		"id": home["id"],
+		"listing_number": home["reference"] or home["id"],
 		"title": home["title_en"] or home["title_ar"],
 		**{key: home[key] for key in ("purpose", "property_type", "price_qar", "rental_frequency", "bedrooms", "bathrooms", "area_sqm", "district", "city", "furnishing")},
 	}
@@ -842,6 +844,7 @@ def home_card(home: dict) -> dict:
 	return {
 		"kind": "home",
 		"id": home["id"],
+		"reference": home["reference"] or home["id"],
 		"title": home["title_en"] or "",
 		"titleAr": home["title_ar"] or "",
 		"propertyType": home["property_type"] or "",

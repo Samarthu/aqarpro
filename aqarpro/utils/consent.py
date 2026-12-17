@@ -92,9 +92,16 @@ def record_consent(
 
 
 def latest_consent(
-	*, user: str | None = None, organization: str | None = None, phone: str | None = None, purpose: str
+	*,
+	user: str | None = None,
+	organization: str | None = None,
+	phone: str | None = None,
+	purpose: str,
+	policy_version: str | None = None,
 ) -> bool | None:
 	filters: dict = {"purpose": purpose}
+	if policy_version:
+		filters["policy_version"] = policy_version
 	if phone:
 		filters["phone"] = phone
 	if organization:
@@ -112,6 +119,14 @@ def latest_consent(
 	if not row:
 		return None
 	return bool(row[0].granted)
+
+
+def accepted_terms(user: str, organization: str) -> bool:
+	"""Both texts, in today's version. Raise POLICY_VERSION when a text changes, and everyone is asked again."""
+	return all(
+		latest_consent(user=user, organization=organization, purpose=purpose, policy_version=POLICY_VERSION) is True
+		for purpose in REQUIRED_SIGNUP
+	)
 
 
 def stopped_whatsapp(phone: str) -> bool:

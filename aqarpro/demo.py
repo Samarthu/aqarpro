@@ -19,6 +19,7 @@ Running `seed` again is a no-op once the demo organizations exist.
 
 import io
 import os
+import secrets
 import uuid
 
 import frappe
@@ -182,7 +183,7 @@ def _build_property(org: str, spec: dict) -> str:
 	from aqarpro.api import property as prop_api
 	from aqarpro.api.publishing import approve_and_queue
 
-	r = prop_api.create(organization=org, client_id=f"PRP-{uuid.uuid4()}")
+	r = prop_api.create(organization=org, client_id=f"AQ-{10**8 + secrets.randbelow(9 * 10**8)}")
 	name, rev = r["id"], r["property"]["revision"]
 	r = prop_api.revise(name=name, expected_revision=rev, changes={"facts": spec["facts"]}, action="Facts entered")
 	rev = r["property"]["revision"]
