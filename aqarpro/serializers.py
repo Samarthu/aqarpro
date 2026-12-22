@@ -115,7 +115,7 @@ VERIFICATION_TO_DTO = {
 }
 MEMBER_STATUS_TO_DTO = {"Invited": "invited-demo", "Active": "active-demo", "Suspended": "suspended-demo"}
 MEMBER_STATUS_FROM_DTO = {v: k for k, v in MEMBER_STATUS_TO_DTO.items()}
-DEFAULT_SETTINGS = {"approvalRequired": True, "locale": "en", "leadNotifications": True}
+DEFAULT_SETTINGS = {"approvalRequired": True, "locale": "en", "leadNotifications": True, "publicWhatsapp": ""}
 
 
 def organization_dto(org) -> dict:
