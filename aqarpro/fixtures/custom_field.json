@@ -83,6 +83,16 @@
  {
   "doctype": "Custom Field",
   "dt": "CRM Lead",
+  "fieldname": "custom_project",
+  "fieldtype": "Link",
+  "insert_after": "custom_property",
+  "label": "Project",
+  "options": "Aqar Project",
+  "name": "CRM Lead-custom_project"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "CRM Lead",
   "fieldname": "custom_source_portal",
   "fieldtype": "Select",
   "insert_after": "custom_property",

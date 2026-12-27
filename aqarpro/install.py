@@ -16,40 +16,44 @@ ALL_CONNECTORS = [
 	"WhatsApp Business",
 ]
 
+PORTALS = ("Property Finder", "Qatar Living", "Bayut / Dubizzle")
 NO_META = [c for c in ALL_CONNECTORS if c != "Meta Real Estate Catalog"]
+NO_PORTALS = [c for c in NO_META if c not in PORTALS]
 
 
-def _plan(code, name, audience, price, listings, portals, seats, credits, messages, *, price_from=1, on_website=1, meta=True):
+def _plan(code, name, audience, price, listings, portals, seats, credits, messages, *, annual=None, price_from=0, on_website=1, meta=True):
+	"""portals=None: no property portal is included; 0 = all of them."""
+	connectors = ALL_CONNECTORS if meta else NO_META
 	return {
 		"plan_code": code,
 		"plan_name": name,
 		"audience": audience,
 		"monthly_price_qar": price,
+		"annual_price_qar": price * 10 if annual is None else annual,
 		"price_from": price_from,
 		"on_website": on_website,
 		"max_active_listings": listings,
-		"max_connectors": portals,
+		"max_connectors": portals or 0,
 		"max_team_seats": seats,
-		"monthly_ai_credits": credits,
+		"weekly_ai_credits": credits,
 		"monthly_assistant_messages": messages,
-		"allowed_connectors": ALL_CONNECTORS if meta else NO_META,
+		"allowed_connectors": [c for c in connectors if c not in PORTALS] if portals is None else connectors,
 	}
 
 
-# Prices: the suggested Qatar launch prices of the AqarPro product plan (docs/plans.md). A range is stored as its
-# lowest price and shown as "from". The limits are proposals, because the product plan names none.
-# 0 = unlimited / negotiated. max_connectors counts portal-quota destinations only.
-# Freelancer plans stay off the website while independent brokers cannot join (AQP-UJ-001 REG-09, REG-13).
-# The codes `starter`, `pro` and `agency` are older than these names; existing subscriptions point at them.
+# Prices: AqarPro Product and Commercial Blueprint v1 (docs/plans.md). A year paid at once costs ten months.
+# Limits: the blueprint describes them only as low / higher / negotiated, so the numbers are proposals awaiting
+# approval. "Optional" (portals and AI on the Advance plans) is read as a small allowance: one portal, a few credits. 0 = unlimited / agreed, except AI credits, which a standard plan never has unlimited (quotas.ai_credit_limit).
+# AI credits are a weekly pool for the whole company. max_connectors counts portal-quota destinations only.
+# The codes are older than the names; existing subscriptions point at them.
 PLANS = [
-	_plan("starter", "Starter", "Owner", 179, 3, 1, 1, 5, 300, price_from=0, meta=False),
-	_plan("agency-starter", "Agency Starter", "Agency", 499, 25, 1, 3, 50, 1500, meta=False),
-	_plan("agency-professional", "Agency Professional", "Agency", 999, 75, 2, 10, 150, 4000),
-	_plan("agency", "Agency Business", "Agency", 1999, 200, 3, 25, 500, 10000),
-	_plan("enterprise", "Enterprise", "Agency", 4000, 0, 0, 0, 0, 0),
-	_plan("freelancer-starter", "Freelancer Starter", "Freelancer", 0, 3, 1, 1, 5, 300, price_from=0, on_website=0, meta=False),
-	_plan("pro", "Freelancer Pro", "Freelancer", 149, 25, 2, 1, 50, 1500, on_website=0),
-	_plan("freelancer-premium", "Freelancer Premium", "Freelancer", 349, 50, 3, 1, 100, 3000, on_website=0),
+	_plan("freelancer-starter", "Freelancer Free", "Freelancer", 0, 3, None, 1, 0, 100, meta=False),
+	_plan("pro", "Freelancer Advance", "Freelancer", 199, 25, 1, 1, 10, 300, meta=False),
+	_plan("freelancer-premium", "Freelancer Premium", "Freelancer", 399, 50, 2, 1, 30, 1000),
+	_plan("agency-starter", "Agency Advance", "Agency", 699, 50, 1, 5, 10, 1500, meta=False),
+	_plan("agency", "Agency Premium", "Agency", 1299, 150, 3, 15, 100, 5000),
+	_plan("enterprise", "Agency Custom", "Agency", 2499, 0, 0, 0, 0, 0, annual=0, price_from=1),
+	_plan("developer", "Developer Custom", "Developer", 0, 0, 0, 0, 0, 0, annual=0),
 ]
 PLAN_FIELDS = tuple(k for k in PLANS[0] if k not in ("plan_name", "allowed_connectors"))
 

@@ -13,8 +13,10 @@ from frappe.tests import IntegrationTestCase
 
 from aqarpro import demo
 from aqarpro.api import public
+from aqarpro.api.account import get_account
 from aqarpro.api.onboarding import accept_terms, build_checklist
-from aqarpro.api.organizations import change_member, invite_member, update_profile, update_settings
+from aqarpro.api.organizations import become_developer, change_member, invite_member, update_profile, update_settings
+from aqarpro.api.project import create as create_project
 from aqarpro.api.publishing import approve_and_queue
 from aqarpro.serializers import organization_dto
 from aqarpro.tests.factory import add_member, make_org, make_user, prepare, ready_property, verify_org
@@ -103,9 +105,40 @@ class TestRolesAndCountry(LaunchCase):
 		with patch.dict(frappe.local.conf, {"aqarpro_launch_country": ""}):
 			self.assertEqual(self.profile(country="SA")["organization"]["country"], "SA")
 
-	def test_a_company_cannot_become_a_broker(self):
+	def test_an_agency_becomes_a_developer_on_purpose_and_keeps_its_plan(self):
+		# openspec 0035: a step of its own, for the owner only.
+		verify_org(self.org)
+		before = organization_dto(self.org)
+		frappe.set_user(add_member(self.org, "manager"))
+		with self.assertRaises(AqarForbiddenError):
+			become_developer(organization=self.org, revision=before["revision"])
+		self.assertFalse(get_account()["canBecomeDeveloper"])
+		frappe.set_user(self.owner)
+		with self.assertRaises(AqarForbiddenError):
+			create_project(organization=self.org, facts={"nameEn": "Too early"})
+		self.assertTrue(get_account()["canBecomeDeveloper"])
+		after = become_developer(organization=self.org, revision=before["revision"])["organization"]
+		self.assertEqual((after["type"], after["plan"], after["verification"]), ("developer", before["plan"], "verified"))
+		self.assertFalse(get_account()["canBecomeDeveloper"])
 		with self.assertRaises(AqarValidationError):
-			self.profile(organization_type="broker")
+			become_developer(organization=self.org, revision=after["revision"])
+		self.assertEqual(self.profile(organization_type="agency")["organization"]["type"], "agency")  # nothing to lose yet
+		become_developer(organization=self.org, revision=organization_dto(self.org)["revision"])
+		create_project(organization=self.org, facts={"nameEn": "First Tower"})
+		with self.assertRaises(AqarValidationError):
+			self.profile(organization_type="agency")
+
+	def test_one_person_accounts_are_not_switched(self):
+		owner_org, owner = make_org("pro", organization_type="landlord")
+		frappe.set_user(owner)
+		self.assertFalse(get_account()["canBecomeDeveloper"])
+		with self.assertRaises((AqarValidationError, AqarForbiddenError)):
+			become_developer(organization=owner_org, revision=organization_dto(owner_org)["revision"])
+
+	def test_the_profile_form_does_not_make_a_developer(self):
+		with self.assertRaises(AqarValidationError):
+			self.profile(organization_type="developer")
+		self.assertEqual(self.profile(organization_type="broker")["organization"]["type"], "broker")
 
 
 class TestPublicListing(LaunchCase):
@@ -115,7 +148,9 @@ class TestPublicListing(LaunchCase):
 		verify_org(self.org)
 		self.home = ready_property(self.org)
 		agent = add_member(self.org, "agent")
-		frappe.db.set_value("User", agent, "mobile_no", "+97455599999")
+		# Unique per test: the class shares one transaction, and mobile_no is unique.
+		self.mobile = "+9745" + str(abs(hash(self.home)))[:7].rjust(7, "0")
+		frappe.db.set_value("User", agent, "mobile_no", self.mobile)
 		frappe.db.set_value("Aqar Property", self.home, "assigned_agent", agent)
 		frappe.set_user(self.owner)
 		prepare(self.org, "property-finder")
@@ -139,14 +174,15 @@ class TestPublicListing(LaunchCase):
 			self.settings(publicWhatsapp="call me")
 
 	def test_no_private_detail_is_published(self):
-		self.assertIn("55599999", frappe.db.get_value("Aqar Publishing Job", {"property": self.home}, "payload_snapshot"))
+		self.assertIn(self.mobile[-8:], frappe.db.get_value("Aqar Publishing Job", {"property": self.home}, "payload_snapshot"))
 		frappe.set_user("Guest")
 		home = public.get_property(self.home)
 		self.assertNotIn("agent", home)
-		self.assertNotIn("55599999", json.dumps(home, default=str))
+		self.assertNotIn(self.mobile[-8:], json.dumps(home, default=str))
 		self.assertEqual(set(home["advertiser"]), {"name", "license", "verified", "whatsapp"})
 
 	def test_a_report_reaches_staff_once(self):
+		frappe.set_user("Administrator")  # setUp ends as the owner, who may not give roles
 		staff = make_user()
 		frappe.get_doc("User", staff).add_roles("Aqar Platform Admin")
 		frappe.set_user("Guest")

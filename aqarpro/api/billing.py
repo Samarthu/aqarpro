@@ -23,6 +23,7 @@ from aqarpro.utils import errors
 from aqarpro.utils.command import current, org_command, org_read
 from aqarpro.utils.quotas import (
 	CONTRACT_PLANS,
+	ai_usage,
 	get_plan_for_org,
 	limit,
 	lock_subscription,
@@ -34,6 +35,9 @@ from aqarpro.utils.quotas import (
 	usage,
 )
 from aqarpro.utils.rbac import is_platform_admin
+from aqarpro.utils.tenant import get_membership
+
+CYCLES = ("Monthly", "Annual")
 
 STRIPE_TOLERANCE = 300
 
@@ -62,14 +66,19 @@ def get_entitlements(organization: str):
 	sub = frappe.db.get_value(
 		"Aqar Subscription",
 		{"organization": organization},
-		["name", "status", "current_period_start", "current_period_end", "gateway_provider", "assistant_messages_used"],
+		["name", "status", "current_period_start", "current_period_end", "gateway_provider", "assistant_messages_used", "billing_cycle"],
 		as_dict=True,
 	)
 	plan = get_plan_for_org(organization)
+	membership = get_membership(organization, frappe.session.user)
+	# Everyone sees the company's shared AI pool; owners also see who used it (meeting 17.12.26, point 22).
+	owner = is_platform_admin() or (membership and membership.role == "owner")
 	return {
 		"plan": plan_code(plan),
+		"planName": plan.plan_name,
 		"terms": plan_terms(plan),
 		"usage": usage(organization),
+		"ai": ai_usage(organization, with_members=bool(owner)),
 		"assistant": {
 			"used": int(sub.assistant_messages_used or 0) if sub else 0,
 			"limit": limit(plan.monthly_assistant_messages),
@@ -79,6 +88,7 @@ def get_entitlements(organization: str):
 			"periodStart": iso(sub.current_period_start) if sub else None,
 			"periodEnd": iso(sub.current_period_end) if sub else None,
 			"gateway": sub.gateway_provider if sub else None,
+			"billingCycle": (sub.billing_cycle or "Monthly") if sub else "Monthly",
 		},
 		"invoices": [],
 	}
@@ -93,15 +103,22 @@ def preview_plan_change(organization: str, plan: str):
 
 @frappe.whitelist(methods=["POST"])
 @org_command("billing")
-def apply_plan_change(organization: str, plan: str):
+def apply_plan_change(organization: str, plan: str, billing_cycle: str = "Monthly"):
+	"""billing_cycle: Monthly, or Annual (a year paid at once) where the plan has a yearly price (meeting point 20)."""
 	target = _plan_by_code(plan)
 	_check_family(organization, target)
+	billing_cycle = billing_cycle or "Monthly"
+	if billing_cycle not in CYCLES:
+		errors.validation(_("Choose monthly or yearly billing."))
+	if billing_cycle == "Annual" and not target.annual_price_qar:
+		errors.validation(_("{0} has no yearly price. Choose monthly billing, or contact us.").format(target.plan_name))
 	sub = lock_subscription(organization)
 	blockers = plan_blockers(organization, target)
 	if blockers:
 		errors.capacity(_("Reduce usage before changing plan: {0}").format(", ".join(blockers)))
-	frappe.db.set_value("Aqar Subscription", sub.name, {"plan": target.name, "gateway_provider": frappe.db.get_value("Aqar Subscription", sub.name, "gateway_provider") or "Manual"})
-	current().audit("plan-selected", "Aqar Subscription", sub.name, note=f"{plan}; billing settlement handled outside AqarPro until a gateway is approved")
+	gateway = frappe.db.get_value("Aqar Subscription", sub.name, "gateway_provider") or "Manual"
+	frappe.db.set_value("Aqar Subscription", sub.name, {"plan": target.name, "billing_cycle": billing_cycle, "gateway_provider": gateway})
+	current().audit("plan-selected", "Aqar Subscription", sub.name, note=f"{plan} ({billing_cycle}); billing settlement handled outside AqarPro until a gateway is approved")
 	return {"id": organization, "plan": plan, "organization": organization_dto(organization)}
 
 

@@ -74,6 +74,10 @@ def _organization(body: dict) -> str:
 	prop = body.get("property") or body.get("property_id")
 	org = body.get("organization")
 	prop_org = frappe.db.get_value("Aqar Property", prop, "organization") if prop else None
+	if not prop and body.get("project"):
+		prop_org = frappe.db.get_value("Aqar Project", {"name": str(body["project"]), "published": 1}, "organization")
+		if not prop_org:
+			frappe.throw(_("Unknown project."))
 	if prop and not prop_org:
 		frappe.throw(_("Unknown property."))
 	if org and prop_org and org != prop_org:
@@ -107,6 +111,7 @@ def _ingest(source: str, *, name, phone, email, event_id, campaign=None, message
 		email=body.get(email),
 		phone=_tidy_phone(body.get(phone)),
 		property_name=body.get("property") or body.get("property_id"),
+		project_name=body.get("project"),
 		campaign=body.get(campaign) if campaign else None,
 		reply_allowed=bool(body.get("reply_opt_in") or body.get("consent")),
 		message=body.get(message) if message else body.get("message"),

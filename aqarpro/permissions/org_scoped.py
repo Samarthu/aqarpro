@@ -12,6 +12,7 @@ ORG_SCOPED = {
 	"aqar_membership": "Aqar Membership",
 	"aqar_audit_event": "Aqar Audit Event",
 	"aqar_verification": "Aqar Verification",
+	"aqar_project": "Aqar Project",
 	"aqar_property_revision": "Aqar Property Revision",
 	"aqar_publishing_job": "Aqar Publishing Job",
 	"aqar_feed_access": "Aqar Feed Access",

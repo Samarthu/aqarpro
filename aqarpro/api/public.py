@@ -18,7 +18,8 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, escape_html
 
-from aqarpro.serializers import loads
+from aqarpro.connectors.catalog import PORTAL_IDS
+from aqarpro.serializers import iso, loads
 from aqarpro.utils import errors
 from aqarpro.utils.quotas import ACTIVE_JOB_STATUSES, plan_docs, plan_dto
 
@@ -42,7 +43,7 @@ def _public(snapshot: dict, organization: str) -> dict:
 	return out
 
 
-def _advertiser(snapshot: dict, organization: frappe._dict) -> dict:
+def advertiser_now(snapshot: dict, organization: frappe._dict) -> dict:
 	"""Approval and the contact number are read now, so a listing published last month can't keep an old badge."""
 	number = re.sub(r"\D", "", loads(organization.custom_settings, {}).get("publicWhatsapp") or "")
 	return {
@@ -52,16 +53,36 @@ def _advertiser(snapshot: dict, organization: frappe._dict) -> dict:
 	}
 
 
+def _portals(properties: list[str]) -> dict[str, list[dict]]:
+	"""The portals each home is on. `live`: the portal confirmed it; otherwise the portal has only collected it from our
+	feed. A home still waiting, or not collected in time, is on no portal, so nothing is said about it."""
+	rows = frappe.get_all(
+		"Aqar Publishing Job",
+		filters={"property": ("in", properties), "destination": ("in", PORTAL_IDS), "status": ("in", ("in-feed", "accepted"))},
+		fields=["property", "destination", "status"],
+		ignore_permissions=True,
+	) if properties else []
+	found: dict[str, dict[str, bool]] = {}
+	for row in rows:
+		portals = found.setdefault(row.property, {})
+		portals[row.destination] = portals.get(row.destination, False) or row.status == "accepted"
+	return {name: [{"id": p, "live": portals[p]} for p in PORTAL_IDS if p in portals] for name, portals in found.items()}
+
+
 def _snapshots(filters: dict, limit: int) -> list[dict]:
 	jobs = frappe.get_all(
 		"Aqar Publishing Job",
 		filters={**filters, "status": ("in", ACTIVE_JOB_STATUSES)},
-		fields=["property", "organization", "payload_snapshot"],
+		fields=["property", "organization", "payload_snapshot", "creation"],
 		order_by="modified desc",
 		limit_page_length=limit * 4,
 		ignore_permissions=True,
 	)
 	seen, out = set(), []
+	# When a home first went out, for "Recently added" and the newest-first order (meeting 17.12.26, point 1).
+	listed: dict[str, object] = {}
+	for j in jobs:
+		listed[j.property] = min(listed.get(j.property) or j.creation, j.creation)
 	organizations = {
 		row.name: row
 		for row in frappe.get_all(
@@ -77,9 +98,16 @@ def _snapshots(filters: dict, limit: int) -> list[dict]:
 			continue
 		seen.add(j.property)
 		snapshot = json.loads(j.payload_snapshot)
-		out.append({**_public(snapshot, j.organization), "advertiser": _advertiser(snapshot, organizations[j.organization])})
+		out.append({
+			**_public(snapshot, j.organization),
+			"listed_at": iso(listed[j.property]),
+			"advertiser": advertiser_now(snapshot, organizations[j.organization]),
+		})
 		if len(out) >= limit:
 			break
+	portals = _portals([home["id"] for home in out])
+	for home in out:
+		home["portals"] = portals.get(home["id"], [])
 	return out
 
 

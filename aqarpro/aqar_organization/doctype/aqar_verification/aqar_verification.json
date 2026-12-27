@@ -17,6 +17,7 @@
   "column_break_kyc",
   "trade_license_number",
   "trade_license_document",
+  "signatory_name",
   "id_number",
   "id_document",
   "ownership_document",
@@ -111,9 +112,15 @@
    "label": "Trade License Document"
   },
   {
+   "fieldname": "signatory_name",
+   "fieldtype": "Data",
+   "label": "Authorised signatory",
+   "description": "For a company: the person who signs for it. The QID number and copy below are theirs."
+  },
+  {
    "fieldname": "id_number",
    "fieldtype": "Data",
-   "label": "QID number"
+   "label": "QID number (owner, freelancer or authorised signatory)"
   },
   {
    "fieldname": "id_document",
@@ -159,7 +166,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-16 21:00:00.000000",
+ "modified": "2026-12-22 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Organization",
  "name": "Aqar Verification",

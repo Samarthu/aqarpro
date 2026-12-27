@@ -67,6 +67,8 @@ class TestVerification(IntegrationTestCase):
 			"cr_number": self.cr,
 			"computer_card_number": "01/23456/78",
 			"trade_license_number": "TL-7788",
+			"signatory_name": "Mariam Al-Thani",
+			"id_number": "28463400001",
 			**docs,
 			**overrides,
 		}
@@ -193,6 +195,26 @@ class TestVerification(IntegrationTestCase):
 		)
 		self.assertEqual(out["organization"]["verification"], "submitted-demo")
 		self.assertTrue(out["organization"]["kyc"]["documents"]["ownership"]["url"])
+
+	def test_company_names_its_authorised_signatory(self):
+		# Meeting 17.12.26, point 6: the signatory's name and QID number are required; the QID copy is not.
+		for missing in ("signatory_name", "id_number"):
+			with self.assertRaisesRegex(AqarValidationError, "Authorised signatory"):
+				self._submit(**{missing: ""})
+		kyc = self._submit()["organization"]["kyc"]
+		self.assertEqual((kyc["signatoryName"], kyc["idNumber"]), ("Mariam Al-Thani", "28463400001"))
+
+	def test_freelancer_sends_a_qid_and_maybe_a_licence(self):
+		org, owner = make_org(organization_type="broker")
+		frappe.set_user("Administrator")
+		qid = _document(org, "id_document")
+		frappe.set_user(owner)
+		revision = organization_dto(org)["revision"]
+		with self.assertRaises(AqarValidationError):
+			submit_verification(organization=org, revision=revision, id_number="28563400002")
+		out = submit_verification(organization=org, revision=revision, id_number="28563400002", id_document=qid, trade_license_number="BRK-11")
+		self.assertEqual(out["organization"]["verification"], "submitted-demo")
+		self.assertEqual(out["organization"]["kyc"]["tradeLicenseNumber"], "BRK-11")
 
 	def test_publishing_waits_for_a_confirmed_email(self):
 		verify_org(self.org)

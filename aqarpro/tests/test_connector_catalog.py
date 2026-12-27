@@ -10,6 +10,7 @@ from aqarpro.api.connectors import get_connector_catalog
 from aqarpro.api.workspace import bootstrap
 from aqarpro.tests.factory import make_org, prepare, ready_property, verify_org
 from aqarpro.utils.errors import AqarCapacityError
+from aqarpro.utils.quotas import week_start
 
 
 def campaign_input(pid):
@@ -23,7 +24,8 @@ def campaign_input(pid):
 
 class TestCatalogCampaignsAI(IntegrationTestCase):
 	def setUp(self):
-		self.org, self.owner = make_org("pro", organization_type="broker")
+		# Freelancer Premium: Meta included, 30 AI credits a week.
+		self.org, self.owner = make_org("freelancer-premium", organization_type="broker")
 		verify_org(self.org)
 		self.pid = ready_property(self.org)
 		patcher = patch("aqarpro.ai.gateway.platform_provider", return_value=Provider("template"))
@@ -44,7 +46,7 @@ class TestCatalogCampaignsAI(IntegrationTestCase):
 		self.assertIn(self.pid, state["properties"])
 		self.assertEqual(state["organization"]["activeOrganizationId"], self.org)
 		self.assertEqual(state["organization"]["actor"], "broker")
-		self.assertEqual(state["plan"], "pro")
+		self.assertEqual(state["plan"], "freelancer-premium")
 
 	def test_ai_template_copy_consumes_credit(self):
 		out = generate_listing_copy(property_name=self.pid)
@@ -54,7 +56,7 @@ class TestCatalogCampaignsAI(IntegrationTestCase):
 
 	def test_ai_credit_limit(self):
 		frappe.set_user("Administrator")
-		frappe.db.set_value("Aqar Subscription", {"organization": self.org}, "ai_credits_used", 50)
+		frappe.db.set_value("Aqar Subscription", {"organization": self.org}, {"ai_credits_used": 30, "credit_week_start": week_start()})
 		frappe.set_user(self.owner)
 		with self.assertRaises(AqarCapacityError):
 			generate_listing_copy(property_name=self.pid)

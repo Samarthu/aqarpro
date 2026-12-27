@@ -10,3 +10,5 @@ aqarpro.patches.v1_0.login_lockout
 aqarpro.patches.v1_0.crm_base_currency
 aqarpro.patches.v1_0.qatar_plan_prices
 aqarpro.patches.v1_0.whatsapp_number
+aqarpro.patches.v1_0.blueprint_plans
+aqarpro.patches.v1_0.photo_covers
