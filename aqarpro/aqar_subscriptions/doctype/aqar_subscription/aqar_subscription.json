@@ -9,10 +9,13 @@
   "organization",
   "plan",
   "status",
+  "billing_cycle",
   "column_break_period",
   "current_period_start",
   "current_period_end",
+  "credit_week_start",
   "ai_credits_used",
+  "ai_alert_level",
   "assistant_messages_used",
   "billing_section",
   "gateway_provider",
@@ -64,7 +67,7 @@
    "default": "0",
    "fieldname": "ai_credits_used",
    "fieldtype": "Int",
-   "label": "AI Credits Used",
+   "label": "AI Credits Used This Week",
    "non_negative": 1
   },
   {
@@ -95,10 +98,32 @@
    "fieldname": "gateway_subscription_id",
    "fieldtype": "Data",
    "label": "Gateway Subscription ID"
+  },
+  {
+   "fieldname": "billing_cycle",
+   "fieldtype": "Select",
+   "label": "Billing Cycle",
+   "options": "Monthly\nAnnual",
+   "default": "Monthly"
+  },
+  {
+   "fieldname": "credit_week_start",
+   "fieldtype": "Date",
+   "label": "AI Credit Week Start",
+   "read_only": 1,
+   "description": "The Sunday the AI credits were last renewed."
+  },
+  {
+   "fieldname": "ai_alert_level",
+   "fieldtype": "Int",
+   "label": "AI Usage Warning Sent",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "The highest warning (75, 90 or 100 percent) sent this week."
   }
  ],
  "links": [],
- "modified": "2026-12-16 21:00:00.000000",
+ "modified": "2026-12-22 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Subscriptions",
  "name": "Aqar Subscription",

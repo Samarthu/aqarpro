@@ -17,10 +17,12 @@ from frappe.utils import add_days, add_months, cint, get_datetime, now_datetime,
 from pypdf.errors import PyPdfError
 
 from aqarpro.serializers import (
+	DEVELOPER_SWITCH_ORG_TYPES,
 	MEMBER_STATUS_FROM_DTO,
 	ORG_TYPE_FROM_DTO,
+	ORG_TYPE_TO_DTO,
 	OWNER_ORG_TYPES,
-	SIGNUP_BLOCKED_ORG_TYPES,
+	PROFILE_BLOCKED_ORG_TYPES,
 	member_aliases,
 	membership_dto,
 	organization_dto,
@@ -29,7 +31,7 @@ from aqarpro.utils import errors, identity
 from aqarpro.utils.consent import assert_launch_country, record_consent, validate_signup_consents
 from aqarpro.utils.command import current, org_command, retry_on_deadlock, safe_commit
 from aqarpro.utils.quotas import FIRST_PLAN, plan_audience, reserve_seat
-from aqarpro.utils.rbac import ROLES, is_platform_admin
+from aqarpro.utils.rbac import TEAM_ROLES, is_platform_admin
 
 COUNTRIES = ("QA", "AE", "SA")
 INVITE_DAYS = 7
@@ -80,10 +82,6 @@ def create_organization_records(
 	if organization_type not in ORG_TYPE_FROM_DTO:
 		errors.validation(_("Choose a supported organization type."))
 	if for_signup:
-		if organization_type in SIGNUP_BLOCKED_ORG_TYPES:
-			errors.validation(
-				_("Independent broker signup is not open yet. Choose agency, landlord, developer or property manager.")
-			)
 		assert_launch_country(country)
 	if country not in COUNTRIES:
 		errors.validation(_("Choose a supported country."))
@@ -208,6 +206,13 @@ def update_profile(
 	_check_revision(doc, revision)
 	if organization_type not in ORG_TYPE_FROM_DTO or country not in COUNTRIES:
 		errors.validation(_("Check organization type and country."))
+	# What is closed at launch stays closed here too. A company that already has the value keeps it.
+	if organization_type in PROFILE_BLOCKED_ORG_TYPES and ORG_TYPE_FROM_DTO[organization_type] != doc.custom_org_type:
+		errors.validation(_("Use Switch to a developer account on the organization page."))
+	if doc.custom_org_type == "Developer" and organization_type != "developer" and frappe.db.exists("Aqar Project", {"organization": organization}):
+		errors.validation(_("This company has projects, so it stays a developer account."))
+	if country != doc.custom_country:
+		assert_launch_country(country)
 	doc.organization_name = _text(name, _("Organization name"))
 	doc.custom_name_ar = _text(name_ar, _("Arabic name"), required=False)
 	doc.custom_org_type = ORG_TYPE_FROM_DTO[organization_type]
@@ -220,6 +225,25 @@ def update_profile(
 	_bump(doc)
 	doc.save(ignore_permissions=True)
 	current().audit("profile", "CRM Organization", organization, doc.custom_revision)
+	return {"id": organization, "organization": organization_dto(doc)}
+
+
+@frappe.whitelist(methods=["POST"])
+@org_command("profile")
+def become_developer(organization: str, revision: int):
+	"""An agency starts selling its own projects (openspec 0035). Listings, team, enquiries and verification stay, and so
+	does the plan with its limits, until AqarPro agrees Developer Custom with the company."""
+	if current().role != "owner" and not is_platform_admin():
+		errors.forbidden(_("Only the owner can switch the company to a developer account."))
+	doc = frappe.get_doc("CRM Organization", organization)
+	_check_revision(doc, revision)
+	if ORG_TYPE_TO_DTO.get(doc.custom_org_type) not in DEVELOPER_SWITCH_ORG_TYPES:
+		errors.validation(_("This kind of account cannot be switched to a developer account."))
+	before = doc.custom_org_type
+	doc.custom_org_type = "Developer"
+	_bump(doc)
+	doc.save(ignore_permissions=True)
+	current().audit("become-developer", "CRM Organization", organization, doc.custom_revision, note=f"was {before}")
 	return {"id": organization, "organization": organization_dto(doc)}
 
 
@@ -250,10 +274,12 @@ def update_settings(organization: str, revision: int, settings: str | dict):
 	settings = frappe.parse_json(settings) if isinstance(settings, str) else settings
 	if not isinstance(settings, dict) or settings.get("locale") not in ("en", "ar"):
 		errors.validation(_("Invalid organization preference."))
+	number = settings.get("publicWhatsapp", frappe.parse_json(doc.custom_settings or "{}").get("publicWhatsapp"))
 	clean = {
 		"approvalRequired": bool(settings.get("approvalRequired")),
 		"leadNotifications": bool(settings.get("leadNotifications")),
 		"locale": settings["locale"],
+		"publicWhatsapp": identity.clean_mobile(str(number), _("Enter a valid WhatsApp number.")) if number else "",
 	}
 	doc.custom_settings = json.dumps(clean)
 	_bump(doc)
@@ -333,8 +359,11 @@ def submit_verification(
 	id_number: str = "",
 	id_document: str | None = None,
 	ownership_document: str | None = None,
+	signatory_name: str = "",
 ):
-	"""Companies send their registration papers; an individual owner sends a QID and proof of ownership (B8, REG-07)."""
+	"""Companies send their registration papers and their authorised signatory's QID (meeting 17.12.26, point 6);
+	an individual owner sends a QID and proof of ownership (B8, REG-07); a freelancer sends a QID and, if they
+	have one, their broker licence number."""
 	doc = frappe.get_doc("CRM Organization", organization)
 	_check_revision(doc, revision)
 	if doc.custom_verification_status == "verified":
@@ -346,6 +375,12 @@ def submit_verification(
 			"id_document": _own_private_file(organization, id_document, _("QID copy")),
 			"ownership_document": _own_private_file(organization, ownership_document, _("title deed")),
 		}
+	elif doc.custom_org_type == ORG_TYPE_FROM_DTO["broker"]:
+		numbers = {
+			"id_number": _text(id_number, _("QID number"), 60),
+			"trade_license_number": _text(trade_license_number, _("Broker licence number"), 60, required=False),
+		}
+		files = {"id_document": _own_private_file(organization, id_document, _("QID copy"))}
 	else:
 		if business_name:
 			doc.custom_business_name = _text(business_name, _("Legal business name"))
@@ -360,6 +395,10 @@ def submit_verification(
 			"computer_card_document": _own_private_file(organization, computer_card_document, _("Computer Card")),
 			"trade_license_document": _own_private_file(organization, trade_license_document, _("trade license")),
 		}
+		numbers["signatory_name"] = _text(signatory_name, _("Authorised signatory's name"), 140)
+		numbers["id_number"] = _text(id_number, _("Authorised signatory's QID number"), 60)
+		if id_document:
+			files["id_document"] = _own_private_file(organization, id_document, _("QID copy"))
 	frappe.get_doc(
 		{
 			"doctype": "Aqar Verification",
@@ -423,7 +462,7 @@ def _invite_url(token: str) -> str:
 def invite_member(organization: str, email: str, role: str, full_name: str = ""):
 	ctx = current()
 	email = validate_email_address((email or "").strip().lower(), throw=True)
-	if role not in ROLES:
+	if role not in TEAM_ROLES:
 		errors.validation(_("Choose a valid member role."))
 	if role == "owner" and ctx.role not in ("owner", "super-admin"):
 		errors.forbidden(_("Only an owner can invite owners."))
@@ -576,7 +615,7 @@ def change_member(member_id: str, revision: int, role: str, status: str, availab
 	if cint(revision) != cint(member.revision):
 		errors.conflict(_("Membership changed. Reload."))
 	status = MEMBER_STATUS_FROM_DTO.get(status, status)
-	if role not in ROLES or status not in ("Invited", "Active", "Suspended"):
+	if role not in (*TEAM_ROLES, member.role) or status not in ("Invited", "Active", "Suspended"):
 		errors.validation(_("Invalid role or membership status."))
 	if status == "Active" and not member.user:
 		errors.validation(_("The member must accept the invitation before activation."))

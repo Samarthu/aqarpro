@@ -101,9 +101,13 @@ ORG_TYPE_TO_DTO = {
 	"Property Manager": "property-manager",
 }
 ORG_TYPE_FROM_DTO = {v: k for k, v in ORG_TYPE_TO_DTO.items()}
-SIGNUP_ORG_TYPES = frozenset({"agency", "landlord", "developer", "property-manager"})
-# Independent brokers are closed at launch (AQP-UJ-001, account types). Existing broker accounts keep working.
-SIGNUP_BLOCKED_ORG_TYPES: frozenset[str] = frozenset({"broker"})
+# Freelancers (independent brokers) can join (meeting 17.12.26, point 4), and developers too: the owner reversed
+# point 5 on 27.12.26 (openspec 0035). They start on Developer Custom, whose terms AqarPro agrees with them.
+SIGNUP_ORG_TYPES = frozenset({"agency", "broker", "developer", "landlord", "property-manager"})
+# Becoming a developer is a decision of its own (organizations.become_developer), not a value in the profile form.
+PROFILE_BLOCKED_ORG_TYPES: frozenset[str] = frozenset({"developer"})
+# Companies with owners and a team; a private owner or freelancer is one person and joins as a developer instead.
+DEVELOPER_SWITCH_ORG_TYPES = frozenset({"agency", "property-manager"})
 OWNER_ORG_TYPES = frozenset({"agency", "developer", "property-manager"})
 ORG_STATUS_TO_DTO = {"onboarding": "onboarding", "active": "active-demo", "suspended": "suspended-demo"}
 ORG_STATUS_FROM_DTO = {v: k for k, v in ORG_STATUS_TO_DTO.items()}
@@ -115,7 +119,7 @@ VERIFICATION_TO_DTO = {
 }
 MEMBER_STATUS_TO_DTO = {"Invited": "invited-demo", "Active": "active-demo", "Suspended": "suspended-demo"}
 MEMBER_STATUS_FROM_DTO = {v: k for k, v in MEMBER_STATUS_TO_DTO.items()}
-DEFAULT_SETTINGS = {"approvalRequired": True, "locale": "en", "leadNotifications": True}
+DEFAULT_SETTINGS = {"approvalRequired": True, "locale": "en", "leadNotifications": True, "publicWhatsapp": ""}
 
 
 def organization_dto(org) -> dict:
@@ -135,7 +139,7 @@ def organization_dto(org) -> dict:
 		"brand": org.get("custom_brand_name") or org.organization_name or "",
 		"domain": org.get("custom_requested_domain") or "",
 		"domainPreview": bool(org.get("custom_domain_preview")),
-		"plan": code or "starter",
+		"plan": code or "freelancer-starter",
 		"status": ORG_STATUS_TO_DTO.get(org.get("custom_org_status") or "onboarding", "onboarding"),
 		"verification": VERIFICATION_TO_DTO.get(org.get("custom_verification_status") or "verification-pending"),
 		"kyc": kyc_dto(org.name),
@@ -144,7 +148,7 @@ def organization_dto(org) -> dict:
 
 
 KYC_FIELDS = ("cr_number", "computer_card_number", "trade_license_number", "cr_document", "computer_card_document", "trade_license_document",
-	"id_number", "id_document", "ownership_document")
+	"id_number", "id_document", "ownership_document", "signatory_name")
 
 
 def kyc_dto(organization: str) -> dict | None:
@@ -171,6 +175,7 @@ def kyc_dto(organization: str) -> dict | None:
 		"computerCardNumber": row.computer_card_number or "",
 		"tradeLicenseNumber": row.trade_license_number or "",
 		"idNumber": row.id_number or "",
+		"signatoryName": row.signatory_name or "",
 		"documents": {
 			"cr": document(row.cr_document),
 			"computerCard": document(row.computer_card_document),
@@ -479,6 +484,11 @@ SOURCE_FROM_DTO = {
 }
 
 
+def project_label(name: str | None) -> dict | None:
+	row = name and frappe.db.get_value("Aqar Project", name, ["name", "name_en", "name_ar"], as_dict=True)
+	return {"id": row.name, "en": row.name_en, "ar": row.name_ar or row.name_en} if row else None
+
+
 def lead_dto(lead, aliases: dict[str, str]) -> dict:
 	if isinstance(lead, str):
 		lead = frappe.get_doc("CRM Lead", lead)
@@ -566,6 +576,7 @@ def lead_dto(lead, aliases: dict[str, str]) -> dict:
 		"id": lead.name,
 		"organizationId": lead.get("custom_organization"),
 		"propertyId": lead.get("custom_property") or "",
+		"project": project_label(lead.get("custom_project")),
 		"source": source,
 		"sourceEventId": lead.get("custom_external_lead_id") or lead.name,
 		"sourceAt": iso(lead.get("custom_source_at")) or created,

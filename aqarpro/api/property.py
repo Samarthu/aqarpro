@@ -122,13 +122,23 @@ def apply_media(doc, media: list) -> None:
 				"availability": item.get("availability"), "sample_key": item.get("sampleKey"), "sort_order": i, "processing_status": "clean"})
 			continue
 		rows.append({"media_id": row.media_id or row.name, "label": name or row.label, "room": room, "kind": _kind(room, kind, row.image or ""),
-			"availability": row.availability, "sample_key": row.sample_key, "image": row.image, "is_cover": 1 if i == 0 else 0,
+			"availability": row.availability, "sample_key": row.sample_key, "image": row.image,
 			"watermarked_url": row.watermarked_url, "sort_order": i, "processing_status": row.processing_status})
 	removed = [row.image for row in existing.values() if row.image]
 	doc.set("media", rows)
+	mark_cover(doc)
 	for url in removed:
 		for file_name in frappe.get_all("File", filters={"file_url": url, "attached_to_doctype": "Aqar Property", "attached_to_name": doc.name}, pluck="name"):
 			frappe.delete_doc("File", file_name, ignore_permissions=True)
+
+
+def mark_cover(doc) -> None:
+	"""The cover is the first uploaded photo in the member's order, whatever room it shows; never a floor plan
+	(meeting 17.12.26, points 7 and 8)."""
+	photos = sorted((row for row in doc.media or [] if row.kind == "image" and row.image), key=lambda row: cint(row.sort_order))
+	cover = photos[0] if photos else None
+	for row in doc.media or []:
+		row.is_cover = 1 if row is cover else 0
 
 
 def facts_snapshot(doc) -> dict:
@@ -342,10 +352,10 @@ def attach_media(name: str, expected_revision: int, file_url: str, room: str = "
 			"availability": "uploaded",
 			"image": file_doc.file_url,
 			"sort_order": len(doc.media or []),
-			"is_cover": 0 if doc.media else 1,
 			"processing_status": processing,
 		},
 	)
+	mark_cover(doc)
 	commit_revision(doc, f"Media uploaded: {room}", facts_changed=False)
 	return {"id": doc.name, "property": property_dto(doc)}
 

@@ -1,10 +1,10 @@
 # Copyright (c) 2026, samarth.upare@com and contributors
 # For license information, please see license.txt
 
-"""Continue with Google or Apple (AQP-UJ-001 REG-04). A button appears only once its keys are in site config:
+"""Continue with Google or Apple (AQP-UJ-001 REG-04). A button appears only once its keys are saved:
 
-	aqarpro_google: {"client_id": "...", "client_secret": "..."}
-	aqarpro_apple:  {"client_id": "<services id>", "team_id": "...", "key_id": "...", "private_key": "-----BEGIN ..."}
+	Google: Desk > Google Settings (Enable, Client ID, Client Secret)
+	Apple:  site config, aqarpro_apple: {"client_id": "<services id>", "team_id": "...", "key_id": "...", "private_key": "-----BEGIN ..."}
 
 Redirect address to register with the provider:
 	<public site url>/frappe/api/method/aqarpro.api.social.callback
@@ -21,10 +21,13 @@ import frappe
 import jwt
 import requests
 from frappe import _
+from frappe.utils.password import get_decrypted_password
 
 from aqarpro.api.auth import _admit, _newcomer, identity_by_provider
 from aqarpro.api.session import _safe_path
+from aqarpro.serializers import SIGNUP_ORG_TYPES
 from aqarpro.utils import errors, identity, one_time_code
+from aqarpro.utils.command import retry_on_deadlock
 
 STATE_SECONDS = 600
 STATE_COOKIE = "aqar_oauth"
@@ -55,8 +58,18 @@ def configured_providers() -> list[str]:
 
 
 def _keys(provider: str) -> dict | None:
-	keys = frappe.conf.get(f"aqarpro_{provider}") or {}
+	keys = _google_keys() if provider == "google" else frappe.conf.get(f"aqarpro_{provider}") or {}
 	return keys if all(keys.get(k) for k in PROVIDERS[provider]["needs"]) else None
+
+
+def _google_keys() -> dict:
+	settings = "Google Settings"
+	if not frappe.db.get_single_value(settings, "enable"):
+		return {}
+	return {
+		"client_id": (frappe.db.get_single_value(settings, "client_id") or "").strip(),
+		"client_secret": get_decrypted_password(settings, settings, "client_secret", raise_exception=False),
+	}
 
 
 def _redirect_uri() -> str:
@@ -65,7 +78,8 @@ def _redirect_uri() -> str:
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def begin(provider: str, next: str = "", locale: str = "en") -> None:
+def begin(provider: str, next: str = "", locale: str = "en", joining_as: str = "") -> None:
+	"""`joining_as` is what the visitor already chose on our page, so a new person is not asked again afterwards."""
 	spec, keys = PROVIDERS.get(provider), provider in PROVIDERS and _keys(provider)
 	if not keys:
 		frappe.throw(_("This way to sign in is not available."), frappe.ValidationError)
@@ -78,6 +92,7 @@ def begin(provider: str, next: str = "", locale: str = "en") -> None:
 			"browser": browser,
 			"next": _safe_path(next) if next else "",
 			"locale": "ar" if locale == "ar" else "en",
+			"as": joining_as if joining_as in ("seeker", "advertise", *SIGNUP_ORG_TYPES) else "",
 		},
 		expires_in_sec=STATE_SECONDS,
 	)
@@ -103,7 +118,7 @@ def begin(provider: str, next: str = "", locale: str = "en") -> None:
 def callback(state: str = "", code: str = "", error: str = "", user: str = "", **_rest) -> None:
 	saved = frappe.cache.get_value(f"aqar_oauth:{state}")
 	if not saved:
-		return _back("en", "", error="expired")
+		return _back({"locale": "en"}, error="expired")
 	if frappe.request.method == "POST":
 		# Apple posts from its own site, and browsers leave our cookie out of that. One step through a normal
 		# visit brings it back, so the check below holds for both providers.
@@ -113,9 +128,9 @@ def callback(state: str = "", code: str = "", error: str = "", user: str = "", *
 	browser = frappe.request.cookies.get(STATE_COOKIE) or ""
 	same_browser = hmac.compare_digest(browser, saved["browser"])
 	if not same_browser or not one_time_code.claim(f"aqar_oauth:{state}"):
-		return _back(saved["locale"], saved["next"], error="expired")
+		return _back(saved, error="expired")
 	if error or not code:
-		return _back(saved["locale"], saved["next"], error="cancelled")
+		return _back(saved, error="cancelled")
 	try:
 		person = _person(saved, code)
 		posted = frappe.cache.get_value(f"aqar_oauth_name:{state}")
@@ -126,8 +141,8 @@ def callback(state: str = "", code: str = "", error: str = "", user: str = "", *
 	except Exception:
 		frappe.clear_messages()
 		errors.log_failure(f"AqarPro sign-in with {saved['provider']} failed")
-		return _back(saved["locale"], saved["next"], error="failed")
-	return _back(saved["locale"], saved["next"], result=result)
+		return _back(saved, error="failed")
+	return _back(saved, result=result)
 
 
 def _person(saved: dict, code: str) -> dict:
@@ -169,9 +184,13 @@ def resolve(person: dict) -> dict:
 	provider, sub, email = person["provider"], person["sub"], person["email"]
 	user = identity_by_provider(provider, sub) or (email and identity.find_user("email", email))
 	if user:
-		frappe.db.set_value("User", user, f"custom_{provider}_sub", sub, update_modified=False)
-		if email and email == user:
-			identity.mark_verified(user, "email", email)
+
+		def link() -> None:
+			frappe.db.set_value("User", user, f"custom_{provider}_sub", sub, update_modified=False)
+			if email and email == user:
+				identity.mark_verified(user, "email", email)
+
+		retry_on_deadlock(link)
 		return _admit(user)
 	return _newcomer({k: v for k, v in person.items() if v})
 
@@ -192,8 +211,9 @@ def _true(value) -> bool:
 	return value is True or str(value).lower() == "true"
 
 
-def _back(locale: str, next_path: str, result: dict | None = None, error: str = "") -> None:
-	query = {"next": next_path} if next_path else {}
+def _back(saved: dict, result: dict | None = None, error: str = "") -> None:
+	locale, next_path = saved["locale"], saved.get("next")
+	query = {key: saved[key] for key in ("next", "as") if saved.get(key)}
 	if error:
 		query["error"] = error
 	elif result["status"] == "signed-in":

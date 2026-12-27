@@ -68,7 +68,7 @@ def handle_new_lead(lead_name: str):
 			try:
 				from whatsapp.whatsapp.api.messages import send_message
 
-				property_label = lead.custom_property or "N/A"
+				property_label = lead.custom_property or _project_name(lead) or "N/A"
 				text = (
 					f"New lead: {lead.lead_name}\n"
 					f"Phone: {lead.mobile_no or '-'}\n"
@@ -152,6 +152,10 @@ def _in_charge(organization: str) -> list[str]:
 	)
 
 
+def _project_name(lead) -> str | None:
+	return lead.get("custom_project") and frappe.db.get_value("Aqar Project", lead.custom_project, "name_en")
+
+
 def _lead_text(session, lead) -> str:
 	title = lead.custom_property and frappe.db.get_value("Aqar Property", lead.custom_property, "title_en")
 	return reply.t(
@@ -160,7 +164,7 @@ def _lead_text(session, lead) -> str:
 		org=lead.custom_organization,
 		name=lead.lead_name or "-",
 		phone=lead.mobile_no or "-",
-		property=f"{title} ({lead.custom_property})" if title else lead.custom_property or "-",
+		property=f"{title} ({lead.custom_property})" if title else lead.custom_property or _project_name(lead) or "-",
 		source=lead.custom_source_portal or "-",
 		url=f"{onboarding._site_url()}/{session.language or 'en'}/workspace/leads",
 	)

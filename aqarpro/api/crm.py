@@ -109,6 +109,7 @@ def intake_lead(
 	email: str | None = None,
 	phone: str | None = None,
 	property_name: str | None = None,
+	project_name: str | None = None,
 	campaign: str | None = None,
 	reply_allowed: bool = False,
 	message: str | None = None,
@@ -117,6 +118,11 @@ def intake_lead(
 	"""Create (or deduplicate) a CRM Lead for an organization. `source` is a CRM portal value."""
 	if property_name and frappe.db.get_value("Aqar Property", property_name, "organization") != organization:
 		errors.validation(_("Unknown property in this organization."))
+	if property_name:
+		# A unit belongs to its own project, whatever the sender says.
+		project_name = frappe.db.get_value("Aqar Property", property_name, "project")
+	elif project_name and frappe.db.get_value("Aqar Project", project_name, "organization") != organization:
+		errors.validation(_("Unknown project in this organization."))
 	if campaign and frappe.db.get_value("Aqar Campaign", campaign, "organization") != organization:
 		campaign = None
 	event_id = (external_event_id or "").strip()[:140] or None
@@ -127,9 +133,10 @@ def intake_lead(
 			frappe.get_doc({"doctype": "Aqar Lead Event Receipt", "organization": organization, "source": source, "external_event_id": event_id,
 				"status": "duplicate", "lead": existing.lead, "detail": "Replay ignored; first-touch attribution preserved."}).insert(ignore_permissions=True)
 			return existing.lead
-	if phone and property_name:
+	if phone and (property_name or project_name):
 		since = add_to_date(now_datetime(), hours=-24)
-		dup = frappe.db.get_value("CRM Lead", {"custom_organization": organization, "mobile_no": phone, "custom_property": property_name, "creation": (">", since)})
+		dup = frappe.db.get_value("CRM Lead", {"custom_organization": organization, "mobile_no": phone, "custom_property": property_name or ("is", "not set"),
+			**({} if property_name else {"custom_project": project_name}), "creation": (">", since)})
 		if dup:
 			if key:
 				frappe.get_doc({"doctype": "Aqar Lead Event Receipt", "organization": organization, "scope_key": key, "source": source,
@@ -148,6 +155,7 @@ def intake_lead(
 	lead.lead_owner = agent
 	lead.custom_organization = organization
 	lead.custom_property = property_name
+	lead.custom_project = project_name
 	lead.custom_source_portal = source
 	lead.custom_external_lead_id = event_id
 	lead.custom_campaign = campaign

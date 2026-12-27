@@ -36,7 +36,7 @@ def clean_email(value: str | None) -> str:
 	return email
 
 
-def clean_mobile(value: str | None) -> str:
+def clean_mobile(value: str | None, message: str | None = None) -> str:
 	from aqarpro.assistant.onboarding import ARABIC_DIGITS
 
 	raw = (value or "").translate(ARABIC_DIGITS).strip()
@@ -47,7 +47,7 @@ def clean_mobile(value: str | None) -> str:
 	except phonenumbers.NumberParseException:
 		number = None
 	if not number or not phonenumbers.is_valid_number(number):
-		errors.validation(_("Enter a valid mobile number or email address."))
+		errors.validation(message or _("Enter a valid mobile number or email address."))
 	return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
 
 

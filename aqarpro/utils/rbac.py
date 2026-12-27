@@ -12,6 +12,8 @@ from __future__ import annotations
 import frappe
 
 ROLES = ("owner", "manager", "agent", "landlord", "broker")
+# What a person can be given inside a company. Landlord and broker belong to accounts of one person.
+TEAM_ROLES = ("owner", "manager", "agent")
 PERMISSIONS = (
 	"property.edit",
 	"publish",

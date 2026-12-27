@@ -39,14 +39,13 @@ from aqarpro.utils.verification import is_verified
 from aqarpro.utils.verification import message as verification_message
 
 BUDGET_CAPS = {
-	"starter": 500,
-	"agency-starter": 2500,
-	"agency-professional": 10000,
+	"freelancer-starter": 500,
+	"pro": 2500,
+	"freelancer-premium": 5000,
+	"agency-starter": 5000,
 	"agency": 25000,
 	"enterprise": 50000,
-	"freelancer-starter": 500,
-	"pro": 5000,
-	"freelancer-premium": 10000,
+	"developer": 50000,
 }
 OBJECTIVES = ("enquiries", "awareness", "conversations")
 GOALS = ("enquiry", "qualified-lead", "viewing-request")

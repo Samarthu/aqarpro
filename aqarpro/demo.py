@@ -19,6 +19,7 @@ Running `seed` again is a no-op once the demo organizations exist.
 
 import io
 import os
+import secrets
 import uuid
 
 import frappe
@@ -46,7 +47,7 @@ ORGS = [
 		"name": "Lusail Homes Brokerage",
 		"name_ar": "لوسيل هومز للوساطة",
 		"type": "broker",
-		"plan": "pro",
+		"plan": "freelancer-premium",
 		"members": [("broker", "yousef", "Yousef Al-Marri")],
 		"connectors": ["property-finder", "qatar-living"],
 	},
@@ -54,7 +55,7 @@ ORGS = [
 		"name": "Mariam Al-Sulaiti Properties",
 		"name_ar": "عقارات مريم السليطي",
 		"type": "landlord",
-		"plan": "starter",
+		"plan": "freelancer-premium",
 		"members": [("landlord", "mariam", "Mariam Al-Sulaiti")],
 		"connectors": ["qatar-living"],
 	},
@@ -182,7 +183,7 @@ def _build_property(org: str, spec: dict) -> str:
 	from aqarpro.api import property as prop_api
 	from aqarpro.api.publishing import approve_and_queue
 
-	r = prop_api.create(organization=org, client_id=f"PRP-{uuid.uuid4()}")
+	r = prop_api.create(organization=org, client_id=f"AQ-{10**8 + secrets.randbelow(9 * 10**8)}")
 	name, rev = r["id"], r["property"]["revision"]
 	r = prop_api.revise(name=name, expected_revision=rev, changes={"facts": spec["facts"]}, action="Facts entered")
 	rev = r["property"]["revision"]
@@ -326,6 +327,7 @@ def seed(password: str | None = None, notify_user: str | None = None):
 	from aqarpro.api.billing import apply_plan_change
 	from aqarpro.api.connectors import prepare_connector, save_connector_settings
 	from aqarpro.api.organizations import create_organization_records
+	from aqarpro.utils.quotas import FIRST_PLAN, plan_audience
 	from aqarpro.utils.command import _maintenance_on
 
 	if demo_present():
@@ -357,7 +359,7 @@ def seed(password: str | None = None, notify_user: str | None = None):
 				frappe.get_doc({"doctype": "Aqar Membership", "organization": org, "user": user, "email": user, "full_name": full_name,
 					"role": role, "status": "Active", "available": 1 if role == "agent" else 0, "accepted_at": now_datetime()}).insert(ignore_permissions=True)
 			_as(owner)
-			if spec["plan"] != "starter":
+			if spec["plan"] != FIRST_PLAN[plan_audience(spec["type"])]:
 				apply_plan_change(organization=org, plan=spec["plan"])
 			for connector in spec["connectors"]:
 				if connector in ("bayut-dubizzle",):

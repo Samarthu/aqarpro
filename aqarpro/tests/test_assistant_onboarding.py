@@ -143,6 +143,11 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		uid = frappe.generate_hash(length=6)
 		self._signup_until_code(name, f"Ahmed.{uid}@GulfHomes.qa ")
 		out = self.say("123456")
+		# Nothing exists until the person taps I accept under the Terms and Privacy links (meeting 17.12.26, point 3).
+		self.assertEqual(out[-1].options, ["accept", "decline"])
+		self.assertIn("/terms", out[-1].message)
+		self.assertFalse(frappe.db.exists("CRM Organization", name))
+		out = self.tap("accept")
 		email = f"ahmed.{uid}@gulfhomes.qa"
 		self.assertTrue(frappe.db.exists("CRM Organization", name))
 		member = frappe.db.get_value(
@@ -239,10 +244,33 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		self._signup_until_code(name, owner)
 		self.say("123456")
 		self.tap("create")
+		self.tap("accept")
 		self.assertEqual(
 			frappe.db.get_value("Aqar Membership", {"organization": name, "user": owner}, "role"), "owner"
 		)
 		self.assertEqual((self._session().organization, self._session().user), (name, owner))
+
+	def test_declining_the_terms_creates_nothing(self):
+		name = unique("Gulf Homes")
+		self._signup_until_code(name, f"{unique('no')}@example.com")
+		self.say("123456")
+		out = self.tap("decline")
+		self.assertFalse(frappe.db.exists("CRM Organization", name))
+		self.assertEqual(self._session().state, "new")
+		self.assertIn(reply.TEXTS["en"]["terms_declined"].split(",")[0], out[-1].message)
+
+	def test_login_from_an_unlinked_number_signs_in_with_a_code(self):
+		# Meeting 17.12.26, point 12.
+		org, owner = make_org()
+		self.say("Hi")
+		out = self.say("login")
+		self.assertIn(reply.TEXTS["en"]["login_start"].split(".")[0], out[-1].message)
+		self.assertEqual((self._session().state, reply.get_state(inbound.get_session(self.profile)).mode), ("email", "link"))
+		self.say(owner)
+		out = self.say("123456")
+		session = self._session()
+		self.assertEqual((session.state, session.user, session.organization), ("active", owner, org))
+		self.assertIn(LOGIN_LINK, out[-1].message)
 
 	def test_link_mode_unknown_email_offers_retry_or_create(self):
 		self._reach_code_step(f"{unique('nobody')}@example.com")
@@ -277,11 +305,12 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		email = f"{unique('owner')}@example.com"
 		self.say("Hi")
 		out = self.tap("signup")
-		self.assertEqual(out[-1].options, ["landlord", "agency", "developer", "property-manager"])
+		self.assertEqual(out[-1].options, ["landlord", "agency", "broker", "property-manager"])
 		self.tap("landlord")
 		self.assertEqual(self._session().state, "email")
 		self.say(email)
 		self.say("123456")
+		self.tap("accept")
 		session = self._session()
 		self.assertEqual((session.state, session.user), ("active", email))
 		kind = frappe.db.get_value("CRM Organization", session.organization, "custom_org_type")
@@ -291,6 +320,7 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		email = f"{unique('consent')}@example.com"
 		self._signup_until_code(unique("Gulf Homes"), email)
 		self.say("123456")
+		self.tap("accept")
 		rows = frappe.get_all("Aqar Consent", filters={"user": email, "granted": 1}, fields=["purpose", "source", "phone"])
 		self.assertEqual({(r.purpose, r.source, r.phone) for r in rows},
 			{("terms", "whatsapp", self.phone), ("privacy", "whatsapp", self.phone)})
@@ -306,6 +336,7 @@ class TestAssistantOnboarding(IntegrationTestCase):
 				frappe.db.set_single_value("WA Settings", "webhook_secret", secret)
 				self._signup_until_code(unique("Gulf Homes"), email)
 				self.say("123456")
+				self.tap("accept")
 				self.assertEqual(
 					frappe.db.get_value("User", email, "custom_verified_mobile"), self.phone if expected else None
 				)
@@ -537,6 +568,7 @@ class TestAssistantOnboarding(IntegrationTestCase):
 		self.say(first)
 		self.assertEqual(self._session().state, "code")
 		self.say("123456")
+		self.tap("accept")
 		self.assertEqual(self._session().organization, name)
 		carried = self.agent.call_args.args[1]
 		self.assertEqual([msg.message for msg in carried], [first])

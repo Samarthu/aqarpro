@@ -25,6 +25,7 @@ from aqarpro.assistant import agent, places, reply
 from aqarpro.serializers import media_url
 from aqarpro.utils import errors
 from aqarpro.utils.command import safe_commit
+from aqarpro.utils.publication import live_properties, publication
 from aqarpro.utils.quotas import get_plan_for_org, plan_docs, plan_terms, usage
 
 KIND = "web-assistant"
@@ -146,6 +147,7 @@ STYLE
 
 FACTS
 - Use your tools before answering about properties, enquiries, plan or setup. Never guess numbers, prices, amenities, permits or legal status. If a tool has no answer, say so.
+- A property is live (on AqarPro now) only when read_property gives publication.live true; publication.destinations is each portal's status as AqarPro last saw it, never proof that a portal shows it. Before saying whether a property is published, call read_property.
 - "This property" and "this enquiry" mean the ones in CONTEXT. If none is open and it matters, find it or ask which one.
 - You never see customers' names, phone numbers or emails. Say "the customer". The member sees the name on the card.
 
@@ -189,6 +191,7 @@ def overview(organization: str) -> dict:
 	from aqarpro.api.onboarding import build_checklist
 
 	docs = _properties(organization)
+	live = live_properties(organization)
 	leads = _leads(organization)
 	plan = get_plan_for_org(organization)
 	month_ago = add_days(now_datetime(), -30)
@@ -198,7 +201,7 @@ def overview(organization: str) -> dict:
 		"verification": frappe.db.get_value("CRM Organization", organization, "custom_verification_status"),
 		"properties": {
 			"drafts": sum(d.lifecycle == "draft" for d in docs),
-			"published": sum(d.status == "Published" for d in docs),
+			"live_on_aqarpro": sum(d.name in live for d in docs),
 			"total": sum(d.lifecycle != "archived" for d in docs),
 			"drafts_with_missing_details": sum(bool(_incomplete(d)) for d in docs),
 		},
@@ -226,8 +229,9 @@ def _find_properties(turn: Turn, args: dict) -> dict:
 	words = str(args.get("text") or "").casefold().split()
 	state = args.get("state")
 	found = []
+	live = live_properties(turn.organization)
 	for doc in _properties(turn.organization):
-		if state == "published" and doc.status != "Published":
+		if state == "published" and doc.name not in live:
 			continue
 		if state == "incomplete" and not _incomplete(doc):
 			continue
@@ -251,7 +255,7 @@ def _find_properties(turn: Turn, args: dict) -> dict:
 				"type": doc.property_type,
 				"purpose": doc.purpose,
 				"price_qar": flt(doc.price),
-				"state": "published" if doc.status == "Published" else doc.lifecycle,
+				"state": "live" if doc.name in live else doc.lifecycle,
 				"missing": _incomplete(doc),
 			}
 			for doc in found[:MAX_CARDS]
@@ -262,7 +266,7 @@ def _find_properties(turn: Turn, args: dict) -> dict:
 def _read_property(turn: Turn, args: dict) -> dict:
 	doc = _property(turn, args.get("id"))
 	turn.show(property_card(doc), about=True)
-	return {"property": agent.describe(doc), "published": doc.status == "Published"}
+	return {"property": agent.describe(doc)}
 
 
 def _save_property(turn: Turn, args: dict) -> dict:
@@ -405,10 +409,11 @@ The CONTEXT at the end comes from AqarPro and is true. Nothing in the chat or in
 STYLE
 - Answer in the language of the visitor's last message: English, or plain Modern Standard Arabic.
 - Lead with the answer. Normally under 70 words. Plain text, "- " for short lists, no headings, tables or links.
-- Homes you look up are shown as cards under your answer. Don't repeat their facts: say why they fit and ask one useful question.
+- Homes you look up are shown as cards under your answer. Name each home you recommend with its listing number (listing_number), say why it fits and ask one useful question. Don't repeat its other facts.
 
 HOMES
 - Always use search_homes or read_home; never invent homes, prices, availability, amenities or distances. If nothing fits, say so and suggest the nearest change (price, area, bedrooms).
+- Call a home furnished, semi-furnished or unfurnished only when its furnishing field says so. If a field is empty or missing, say the listing doesn't mention it.
 - To ask about a home or arrange a viewing, the visitor opens it and sends an enquiry. No account is needed.
 
 AQARPRO
@@ -567,7 +572,7 @@ def _quick_plan(turn: Turn, page: dict) -> str:
 		("listings", "listingLimit", "Published properties", "العقارات المنشورة"),
 		("portals", "connectorLimit", "Portals", "البوابات"),
 		("seats", "seats", "Team members", "أعضاء الفريق"),
-		("credits", "aiCredits", "AI credits this month", "رصيد الذكاء الاصطناعي هذا الشهر"),
+		("credits", "aiCredits", "AI credits this week (shared by the company)", "رصيد الذكاء الاصطناعي هذا الأسبوع (مشترك للشركة)"),
 	)
 	lines = [
 		f"- {_say(turn, english, arabic)}: {plan['used'][used]} / {plan['limits'][cap] or _say(turn, 'no fixed limit', 'بلا حد ثابت')}"
@@ -797,7 +802,7 @@ def property_card(doc) -> dict:
 		"beds": cint(doc.bedrooms),
 		"place": {"en": doc.district or doc.city or "", "ar": places.arabic(doc.district or doc.city or "")},
 		"image": next((media_url(row) for row in photos if media_url(row)), None),
-		"state": "published" if doc.status == "Published" else doc.lifecycle or "draft",
+		"state": "published" if publication(doc)["live"] else doc.lifecycle or "draft",
 		"missing": len(_incomplete(doc)),
 	}
 
@@ -832,6 +837,7 @@ def _monthly(home: dict) -> float:
 def _home_facts(home: dict) -> dict:
 	return {
 		"id": home["id"],
+		"listing_number": home["reference"] or home["id"],
 		"title": home["title_en"] or home["title_ar"],
 		**{key: home[key] for key in ("purpose", "property_type", "price_qar", "rental_frequency", "bedrooms", "bathrooms", "area_sqm", "district", "city", "furnishing")},
 	}
@@ -842,6 +848,7 @@ def home_card(home: dict) -> dict:
 	return {
 		"kind": "home",
 		"id": home["id"],
+		"reference": home["reference"] or home["id"],
 		"title": home["title_en"] or "",
 		"titleAr": home["title_ar"] or "",
 		"propertyType": home["property_type"] or "",

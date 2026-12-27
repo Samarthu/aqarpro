@@ -53,7 +53,7 @@ def bootstrap(organization: str | None = None):
 	if not organization:
 		return {"organizationSchemaVersion": 1, "organization": repo, "schemaVersion": 1, "connectorSchemaVersion": 2, "campaignSchemaVersion": 1,
 			"crmSchemaVersion": 1, "campaigns": [], "crm": {"version": 1, "leads": [], "receipts": [], "cursor": 0, "unavailableAgents": [], "spend": []},
-			"plan": "starter", "preparedConnectors": [], "jobs": [], "assignMethod": "round-robin", "fallbackAgent": "", "activeAgents": [], "properties": {}}
+			"plan": "freelancer-starter", "preparedConnectors": [], "jobs": [], "assignMethod": "round-robin", "fallbackAgent": "", "activeAgents": [], "properties": {}}
 
 	names = frappe.get_all("Aqar Property", filters={"organization": organization}, pluck="name", order_by="modified desc", limit_page_length=MAX_PROPERTIES, ignore_permissions=True)
 	properties = {n: property_dto(n) for n in names}

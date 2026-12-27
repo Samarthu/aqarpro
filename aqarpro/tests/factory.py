@@ -26,7 +26,8 @@ def make_user(email: str | None = None, full_name: str = "Test User") -> str:
 	return email
 
 
-def make_org(plan_code: str = "starter", organization_type: str = "agency") -> tuple[str, str]:
+def make_org(plan_code: str = "pro", organization_type: str = "agency") -> tuple[str, str]:
+	# "pro" (Freelancer Advance) has the room the retired "starter" plan had: one portal, one seat, no Meta.
 	"""Returns (organization, owner_user)."""
 	frappe.set_user("Administrator")
 	owner = make_user(full_name="Owner")

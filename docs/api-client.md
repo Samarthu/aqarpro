@@ -60,10 +60,11 @@ Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/
 | `account.begin_two_factor / confirm_two_factor / turn_off_two_factor`, `account.list_saved / save_item / remove_item` | signed in |
 | `onboarding.get_launch_config` (GET, guest) | `launchCountry`, `policyVersion` |
 | `onboarding.get_checklist(organization)` | B11 steps, capabilities |
+| `onboarding.accept_terms(organization, source_page)` | member only, for themselves; records terms and privacy once, returns the checklist |
 | `onboarding.dismiss_checklist()` | sets `User.custom_onboarding_dismissed_at` |
 | `organizations.create_organization(name, organization_type, country)` | signed-in user becomes owner |
-| `organizations.update_profile / update_branding / update_settings / submit_verification` | `profile` permission, `revision` checked |
-| `organizations.invite_member(organization, email, role)` | `team`; reserves a seat, emails a token link, returns `inviteUrl` |
+| `organizations.update_profile / update_branding / update_settings / submit_verification` | `profile` permission, `revision` checked. `update_settings` also takes `publicWhatsapp`: shown on public listings, kept when the key is missing, removed by `""` |
+| `organizations.invite_member(organization, email, role)` | `team`; role is `owner`, `manager` or `agent`; reserves a seat, emails a token link, returns `inviteUrl` |
 | `organizations.get_invite(token)` / `accept_invite(token, full_name, password, consents, locale)` | guest; terms and privacy consent required, password optional; never sets a password on an existing account |
 | `organizations.change_member(member_id, revision, role, status, available)` | `team`; last-owner protection |
 | `workspace.bootstrap(organization?)` (GET) | one `DemoState`-shaped payload for the frontend store |
@@ -103,7 +104,8 @@ Frappe 16 app `aqarpro`, consumed by the AqarPro Next.js frontend (`maxpro/apps/
 | `billing.get_entitlements / preview_plan_change / apply_plan_change` | downgrade blocked by usage |
 | `billing.stripe_webhook` | verifies `Stripe-Signature` with `stripe_webhook_secret` |
 | `admin.*` | platform admin only: organizations, status, plans, moderation, verification, operations, audit |
-| `public.list_properties / get_property / get_branding` | guest-safe projections of approved snapshots |
+| `public.list_properties / get_property / get_branding` | guest-safe projections of approved snapshots. `advertiser.verified` and `advertiser.whatsapp` are read now, not from the snapshot |
+| `public.report_property(name, reason, details)` (POST, guest, 20 an hour) | a to-do for each `Aqar Platform Admin`; while it is open, the same reason adds its text to it; reasons `details`, `unavailable`, `photos`, `fraud`, `other` |
 
 ## Site configuration
 

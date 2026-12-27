@@ -37,6 +37,12 @@
   "bedrooms",
   "bathrooms",
   "area_sqm",
+  "unit_section",
+  "project",
+  "unit_number",
+  "column_break_unit",
+  "floor",
+  "unit_status",
   "overview_section",
   "parking",
   "contract_term",
@@ -255,6 +261,40 @@
    "non_negative": 1
   },
   {
+   "fieldname": "unit_section",
+   "fieldtype": "Section Break",
+   "label": "Unit in a Project"
+  },
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "label": "Project",
+   "options": "Aqar Project",
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "unit_number",
+   "fieldtype": "Data",
+   "label": "Unit Number"
+  },
+  {
+   "fieldname": "column_break_unit",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "floor",
+   "fieldtype": "Data",
+   "label": "Floor"
+  },
+  {
+   "fieldname": "unit_status",
+   "fieldtype": "Select",
+   "label": "Availability",
+   "options": "\nAvailable\nReserved\nSold"
+  },
+  {
    "fieldname": "overview_section",
    "fieldtype": "Section Break",
    "label": "Overview"
@@ -424,7 +464,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-06 12:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aqar Properties",
  "name": "Aqar Property",
