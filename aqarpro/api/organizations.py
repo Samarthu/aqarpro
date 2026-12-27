@@ -17,10 +17,12 @@ from frappe.utils import add_days, add_months, cint, get_datetime, now_datetime,
 from pypdf.errors import PyPdfError
 
 from aqarpro.serializers import (
+	DEVELOPER_SWITCH_ORG_TYPES,
 	MEMBER_STATUS_FROM_DTO,
 	ORG_TYPE_FROM_DTO,
+	ORG_TYPE_TO_DTO,
 	OWNER_ORG_TYPES,
-	SIGNUP_BLOCKED_ORG_TYPES,
+	PROFILE_BLOCKED_ORG_TYPES,
 	member_aliases,
 	membership_dto,
 	organization_dto,
@@ -80,10 +82,6 @@ def create_organization_records(
 	if organization_type not in ORG_TYPE_FROM_DTO:
 		errors.validation(_("Choose a supported organization type."))
 	if for_signup:
-		if organization_type in SIGNUP_BLOCKED_ORG_TYPES:
-			errors.validation(
-				_("Independent broker signup is not open yet. Choose agency, landlord, developer or property manager.")
-			)
 		assert_launch_country(country)
 	if country not in COUNTRIES:
 		errors.validation(_("Choose a supported country."))
@@ -209,8 +207,10 @@ def update_profile(
 	if organization_type not in ORG_TYPE_FROM_DTO or country not in COUNTRIES:
 		errors.validation(_("Check organization type and country."))
 	# What is closed at launch stays closed here too. A company that already has the value keeps it.
-	if organization_type in SIGNUP_BLOCKED_ORG_TYPES and ORG_TYPE_FROM_DTO[organization_type] != doc.custom_org_type:
-		errors.validation(_("Independent broker accounts are not open yet."))
+	if organization_type in PROFILE_BLOCKED_ORG_TYPES and ORG_TYPE_FROM_DTO[organization_type] != doc.custom_org_type:
+		errors.validation(_("Use Switch to a developer account on the organization page."))
+	if doc.custom_org_type == "Developer" and organization_type != "developer" and frappe.db.exists("Aqar Project", {"organization": organization}):
+		errors.validation(_("This company has projects, so it stays a developer account."))
 	if country != doc.custom_country:
 		assert_launch_country(country)
 	doc.organization_name = _text(name, _("Organization name"))
@@ -225,6 +225,25 @@ def update_profile(
 	_bump(doc)
 	doc.save(ignore_permissions=True)
 	current().audit("profile", "CRM Organization", organization, doc.custom_revision)
+	return {"id": organization, "organization": organization_dto(doc)}
+
+
+@frappe.whitelist(methods=["POST"])
+@org_command("profile")
+def become_developer(organization: str, revision: int):
+	"""An agency starts selling its own projects (openspec 0035). Listings, team, enquiries and verification stay, and so
+	does the plan with its limits, until AqarPro agrees Developer Custom with the company."""
+	if current().role != "owner" and not is_platform_admin():
+		errors.forbidden(_("Only the owner can switch the company to a developer account."))
+	doc = frappe.get_doc("CRM Organization", organization)
+	_check_revision(doc, revision)
+	if ORG_TYPE_TO_DTO.get(doc.custom_org_type) not in DEVELOPER_SWITCH_ORG_TYPES:
+		errors.validation(_("This kind of account cannot be switched to a developer account."))
+	before = doc.custom_org_type
+	doc.custom_org_type = "Developer"
+	_bump(doc)
+	doc.save(ignore_permissions=True)
+	current().audit("become-developer", "CRM Organization", organization, doc.custom_revision, note=f"was {before}")
 	return {"id": organization, "organization": organization_dto(doc)}
 
 
@@ -340,8 +359,11 @@ def submit_verification(
 	id_number: str = "",
 	id_document: str | None = None,
 	ownership_document: str | None = None,
+	signatory_name: str = "",
 ):
-	"""Companies send their registration papers; an individual owner sends a QID and proof of ownership (B8, REG-07)."""
+	"""Companies send their registration papers and their authorised signatory's QID (meeting 17.12.26, point 6);
+	an individual owner sends a QID and proof of ownership (B8, REG-07); a freelancer sends a QID and, if they
+	have one, their broker licence number."""
 	doc = frappe.get_doc("CRM Organization", organization)
 	_check_revision(doc, revision)
 	if doc.custom_verification_status == "verified":
@@ -353,6 +375,12 @@ def submit_verification(
 			"id_document": _own_private_file(organization, id_document, _("QID copy")),
 			"ownership_document": _own_private_file(organization, ownership_document, _("title deed")),
 		}
+	elif doc.custom_org_type == ORG_TYPE_FROM_DTO["broker"]:
+		numbers = {
+			"id_number": _text(id_number, _("QID number"), 60),
+			"trade_license_number": _text(trade_license_number, _("Broker licence number"), 60, required=False),
+		}
+		files = {"id_document": _own_private_file(organization, id_document, _("QID copy"))}
 	else:
 		if business_name:
 			doc.custom_business_name = _text(business_name, _("Legal business name"))
@@ -367,6 +395,10 @@ def submit_verification(
 			"computer_card_document": _own_private_file(organization, computer_card_document, _("Computer Card")),
 			"trade_license_document": _own_private_file(organization, trade_license_document, _("trade license")),
 		}
+		numbers["signatory_name"] = _text(signatory_name, _("Authorised signatory's name"), 140)
+		numbers["id_number"] = _text(id_number, _("Authorised signatory's QID number"), 60)
+		if id_document:
+			files["id_document"] = _own_private_file(organization, id_document, _("QID copy"))
 	frappe.get_doc(
 		{
 			"doctype": "Aqar Verification",

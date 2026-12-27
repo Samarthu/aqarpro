@@ -54,7 +54,7 @@ def configure_plan(plan: str, terms: str | dict, reason: str = ""):
 	name = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": plan})
 	if not name or not isinstance(terms, dict):
 		errors.validation(_("Unknown plan or terms."))
-	fields = {"monthlyQar": "monthly_price_qar", "listingLimit": "max_active_listings", "connectorLimit": "max_connectors", "aiCredits": "monthly_ai_credits", "seats": "max_team_seats"}
+	fields = {"monthlyQar": "monthly_price_qar", "listingLimit": "max_active_listings", "connectorLimit": "max_connectors", "aiCredits": "weekly_ai_credits", "seats": "max_team_seats"}
 	if terms.get("monthlyQar") is None:
 		errors.validation(_("Enter the monthly price. 0 means free."))
 	values = {field: 1 if terms[key] else 0 for key, field in (("priceFrom", "price_from"), ("onWebsite", "on_website")) if key in terms}

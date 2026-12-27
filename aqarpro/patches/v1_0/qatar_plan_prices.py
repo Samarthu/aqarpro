@@ -16,7 +16,9 @@ def execute():
 		name = frappe.db.get_value("Aqar Subscription Plan", {"plan_code": code}) or frappe.db.exists("Aqar Subscription Plan", legacy)
 		if not name:
 			continue
-		spec = specs[code]
+		spec = specs.get(code)
+		if not spec:  # retired by the blueprint plans (blueprint_plans.py)
+			continue
 		untouched = frappe.db.get_value("Aqar Subscription Plan", name, "monthly_price_qar") == old_price
 		fields = PLAN_FIELDS if untouched else ("plan_code", "audience", "on_website")
 		frappe.db.set_value("Aqar Subscription Plan", name, {k: spec[k] for k in fields})
@@ -30,5 +32,5 @@ def execute():
 	for sub in frappe.get_all("Aqar Subscription", fields=["name", "organization", "plan"]):
 		org_type = ORG_TYPE_TO_DTO.get(frappe.db.get_value("CRM Organization", sub.organization, "custom_org_type"), "agency")
 		target = MOVES.get((plan_audience(org_type), codes.get(sub.plan)))
-		if target:
+		if target and names.get(target):
 			frappe.db.set_value("Aqar Subscription", sub.name, "plan", names[target], update_modified=False)

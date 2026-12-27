@@ -13,7 +13,7 @@ required_apps = ["crm", "whatsapp"]
 fixtures = [
 	{
 		"dt": "Custom Field",
-		"filters": [["name", "in", ["CRM Organization-custom_aqarpro_section", "CRM Organization-custom_org_type", "CRM Organization-custom_moj_license", "CRM Organization-custom_subscription", "CRM Organization-custom_feed_token", "CRM Lead-custom_aqarpro_section", "CRM Lead-custom_organization", "CRM Lead-custom_property", "CRM Lead-custom_source_portal", "CRM Lead-custom_external_lead_id", "CRM Lead-custom_whatsapp_notified", "CRM Lead-custom_utm_campaign", "CRM Deal-custom_aqarpro_section", "CRM Deal-custom_organization", "CRM Deal-custom_property", "CRM Deal-custom_commission_amount", "User-custom_aqarpro_section", "User-custom_default_crm_organization", "User-custom_onboarding_dismissed_at", "User-custom_email_verified", "User-custom_email_verification_key", "User-custom_current_email", "User-custom_verified_mobile", "User-custom_two_factor_enabled", "User-custom_recovery_codes", "User-custom_google_sub", "User-custom_apple_sub", "CRM Lead-custom_first_response_due", "CRM Organization-custom_name_ar", "CRM Organization-custom_country", "CRM Organization-custom_business_name", "CRM Organization-custom_org_status", "CRM Organization-custom_verification_status", "CRM Organization-custom_brand_name", "CRM Organization-custom_requested_domain", "CRM Organization-custom_domain_preview", "CRM Organization-custom_settings", "CRM Organization-custom_revision", "CRM Lead-custom_stage", "CRM Lead-custom_priority", "CRM Lead-custom_qualification", "CRM Lead-custom_qualification_note", "CRM Lead-custom_reply_allowed", "CRM Lead-custom_consent_at", "CRM Lead-custom_preferred_channel", "CRM Lead-custom_source_at", "CRM Lead-custom_destination", "CRM Lead-custom_campaign", "CRM Lead-custom_attribution", "WA Message-custom_ai_reply"]]],
+		"filters": [["name", "in", ["CRM Organization-custom_aqarpro_section", "CRM Organization-custom_org_type", "CRM Organization-custom_moj_license", "CRM Organization-custom_subscription", "CRM Organization-custom_feed_token", "CRM Lead-custom_aqarpro_section", "CRM Lead-custom_organization", "CRM Lead-custom_property", "CRM Lead-custom_project", "CRM Lead-custom_source_portal", "CRM Lead-custom_external_lead_id", "CRM Lead-custom_whatsapp_notified", "CRM Lead-custom_utm_campaign", "CRM Deal-custom_aqarpro_section", "CRM Deal-custom_organization", "CRM Deal-custom_property", "CRM Deal-custom_commission_amount", "User-custom_aqarpro_section", "User-custom_default_crm_organization", "User-custom_onboarding_dismissed_at", "User-custom_email_verified", "User-custom_email_verification_key", "User-custom_current_email", "User-custom_verified_mobile", "User-custom_two_factor_enabled", "User-custom_recovery_codes", "User-custom_google_sub", "User-custom_apple_sub", "CRM Lead-custom_first_response_due", "CRM Organization-custom_name_ar", "CRM Organization-custom_country", "CRM Organization-custom_business_name", "CRM Organization-custom_org_status", "CRM Organization-custom_verification_status", "CRM Organization-custom_brand_name", "CRM Organization-custom_requested_domain", "CRM Organization-custom_domain_preview", "CRM Organization-custom_settings", "CRM Organization-custom_revision", "CRM Lead-custom_stage", "CRM Lead-custom_priority", "CRM Lead-custom_qualification", "CRM Lead-custom_qualification_note", "CRM Lead-custom_reply_allowed", "CRM Lead-custom_consent_at", "CRM Lead-custom_preferred_channel", "CRM Lead-custom_source_at", "CRM Lead-custom_destination", "CRM Lead-custom_campaign", "CRM Lead-custom_attribution", "WA Message-custom_ai_reply"]]],
 	},
 ]
 
@@ -157,6 +157,7 @@ after_migrate = ["aqarpro.install.after_migrate"]
 
 permission_query_conditions = {
 	"Aqar Property": "aqarpro.permissions.property.get_permission_query_conditions",
+	"Aqar Project": "aqarpro.permissions.org_scoped.aqar_project_pqc",
 	"Aqar Connector Config": "aqarpro.permissions.connector.get_permission_query_conditions",
 	"Aqar Subscription": "aqarpro.permissions.subscription.get_permission_query_conditions",
 	"Aqar Syndication Log": "aqarpro.permissions.syndication.get_permission_query_conditions",
@@ -180,6 +181,7 @@ permission_query_conditions = {
 
 has_permission = {
 	"Aqar Property": "aqarpro.permissions.property.has_permission",
+	"Aqar Project": "aqarpro.permissions.org_scoped.aqar_project_has_permission",
 	"Aqar Connector Config": "aqarpro.permissions.connector.has_permission",
 	"Aqar Subscription": "aqarpro.permissions.subscription.has_permission",
 	"Aqar Syndication Log": "aqarpro.permissions.syndication.has_permission",

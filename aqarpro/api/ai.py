@@ -13,7 +13,7 @@ from frappe.utils import cint
 from aqarpro.ai import gateway
 from aqarpro.utils import errors
 from aqarpro.utils.command import current, org_command
-from aqarpro.utils.quotas import get_plan_for_org, limit, usage
+from aqarpro.utils.quotas import ai_usage
 
 
 def _prop_org(kwargs):
@@ -68,5 +68,4 @@ def translate_listing_copy(property_name: str, expected_revision: int | None = N
 
 
 def credit_summary(organization: str) -> dict:
-	plan = get_plan_for_org(organization)
-	return {"used": usage(organization)["credits"], "limit": limit(plan.monthly_ai_credits)}
+	return ai_usage(organization)

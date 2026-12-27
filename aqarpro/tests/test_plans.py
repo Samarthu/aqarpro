@@ -1,4 +1,4 @@
-"""The AqarPro price list: who sees which plan, who may choose it, and the move from the three example plans."""
+"""The AqarPro price list (Product and Commercial Blueprint v1): who sees which plan, who may choose it, and the move to it."""
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -7,7 +7,7 @@ from aqarpro.api.admin import configure_plan
 from aqarpro.api.billing import apply_plan_change
 from aqarpro.api.organizations import create_organization_records
 from aqarpro.api.public import list_plans
-from aqarpro.patches.v1_0 import qatar_plan_prices
+from aqarpro.patches.v1_0 import blueprint_plans
 from aqarpro.serializers import organization_dto
 from aqarpro.tests.factory import make_org, make_user, unique
 from aqarpro.utils.errors import AqarForbiddenError, AqarValidationError
@@ -29,33 +29,54 @@ class TestPlans(IntegrationTestCase):
 			user=user, email=user, full_name="Owner", name=unique("Plan"), name_ar="", organization_type=organization_type, country="QA"
 		)
 
-	def test_pricing_page_shows_the_price_list_without_freelancer_plans(self):
+	def test_pricing_page_shows_the_blueprint_price_list(self):
 		frappe.set_user("Guest")
 		self.assertEqual(
-			[(p["label"], p["monthlyQar"], p["priceFrom"]) for p in list_plans()],
+			[(p["label"], p["monthlyQar"], p["annualQar"], p["priceFrom"]) for p in list_plans()],
 			[
-				("Starter", 179, False),
-				("Agency Starter", 499, True),
-				("Agency Professional", 999, True),
-				("Agency Business", 1999, True),
-				("Enterprise", 4000, True),
+				("Freelancer Free", 0, None, False),
+				("Freelancer Advance", 199, 1990, False),
+				("Freelancer Premium", 399, 3990, False),
+				("Agency Advance", 699, 6990, False),
+				("Agency Premium", 1299, 12990, False),
+				("Agency Custom", 2499, None, True),
+				("Developer Custom", None, None, False),
 			],
 		)
 
+	def test_free_plan_has_no_portal_and_no_ai(self):
+		free = next(p for p in list_plans() if p["id"] == "freelancer-starter")
+		self.assertEqual((free["connectorLimit"], free["aiCredits"], free["meta"]), (0, 0, False))
+		custom = next(p for p in list_plans() if p["id"] == "enterprise")
+		self.assertEqual((custom["connectorLimit"], custom["aiCredits"], custom["selfService"]), (None, None, False))
+
 	def test_trial_starts_on_the_smallest_plan_of_the_family(self):
-		for organization_type, plan in (("landlord", "starter"), ("agency", "agency-starter"), ("developer", "agency-starter"), ("property-manager", "agency-starter")):
+		for organization_type, plan in (
+			("landlord", "freelancer-starter"),
+			("broker", "freelancer-starter"),
+			("agency", "agency-starter"),
+			("property-manager", "agency-starter"),
+			("developer", "developer"),
+		):
 			self.assertEqual(organization_dto(self._new(organization_type))["plan"], plan)
 
-	def test_company_chooses_within_its_family_and_enterprise_needs_aqarpro(self):
+	def test_company_chooses_within_its_family_and_custom_needs_aqarpro(self):
 		org, owner = make_org("agency-starter")
 		frappe.set_user(owner)
-		apply_plan_change(organization=org, plan="agency-professional")
-		for plan in ("starter", "pro", "enterprise"):
+		apply_plan_change(organization=org, plan="agency")
+		for plan in ("freelancer-starter", "pro", "enterprise", "developer"):
 			with self.assertRaises(AqarValidationError):
 				apply_plan_change(organization=org, plan=plan)
 		frappe.set_user("Administrator")
 		apply_plan_change(organization=org, plan="enterprise")
 		self.assertEqual(organization_dto(org)["plan"], "enterprise")
+
+	def test_owners_choose_freelancer_plans(self):
+		org, owner = make_org("freelancer-starter", organization_type="landlord")
+		frappe.set_user(owner)
+		apply_plan_change(organization=org, plan="pro")
+		with self.assertRaises(AqarValidationError):
+			apply_plan_change(organization=org, plan="agency-starter")
 
 	def test_price_set_by_staff_is_the_price_on_the_website(self):
 		plan = next(p for p in list_plans() if p["id"] == "agency-starter")
@@ -70,15 +91,14 @@ class TestPlans(IntegrationTestCase):
 		with self.assertRaises(AqarForbiddenError):
 			configure_plan("agency-starter", {**terms, "monthlyQar": 1})
 
-	def test_old_sites_move_to_the_price_list_and_keep_edited_prices(self):
-		agency, _owner = make_org("starter")
-		owner_org, _owner = make_org("starter", organization_type="landlord")
-		frappe.db.set_value("Aqar Subscription Plan", _plan_name("agency"), {"monthly_price_qar": 1800, "max_active_listings": 0})
-		frappe.db.set_value("Aqar Subscription Plan", _plan_name("pro"), {"monthly_price_qar": 800, "max_active_listings": 40})
-		qatar_plan_prices.execute()
-		business = frappe.get_doc("Aqar Subscription Plan", _plan_name("agency"))
-		self.assertEqual((business.name, business.monthly_price_qar, business.max_active_listings), ("Agency Business", 1999, 200))
-		edited = frappe.get_doc("Aqar Subscription Plan", _plan_name("pro"))
-		self.assertEqual((edited.monthly_price_qar, edited.max_active_listings), (800, 40))
-		self.assertEqual(organization_dto(agency)["plan"], "agency-starter")
-		self.assertEqual(organization_dto(owner_org)["plan"], "starter")
+	def test_blueprint_patch_restores_prices_and_moves_companies_to_their_family(self):
+		agency, _owner = make_org("agency")
+		owner_org, _owner = make_org("agency-starter", organization_type="landlord")
+		developer, _owner = make_org("agency-starter", organization_type="developer")
+		frappe.db.set_value("Aqar Subscription Plan", _plan_name("agency"), {"monthly_price_qar": 1999, "weekly_ai_credits": 500})
+		blueprint_plans.apply()
+		premium = frappe.get_doc("Aqar Subscription Plan", _plan_name("agency"))
+		self.assertEqual((premium.name, premium.monthly_price_qar, premium.annual_price_qar, premium.weekly_ai_credits), ("Agency Premium", 1299, 12990, 100))
+		self.assertEqual(organization_dto(agency)["plan"], "agency")
+		self.assertEqual(organization_dto(owner_org)["plan"], "freelancer-starter")
+		self.assertEqual(organization_dto(developer)["plan"], "agency-starter")  # AqarPro agrees Developer Custom first

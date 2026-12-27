@@ -52,8 +52,8 @@ COMMANDS = {
 	"start": ("start", "ابدأ", "استئناف"),
 	"cancel": ("cancel", "إلغاء"),
 }
-# In the order people are most likely to need them; independent brokers are closed at launch.
-ORG_TYPES = ("landlord", "agency", "developer", "property-manager")
+# In the order people are most likely to need them; developers join on the website (openspec 0035).
+ORG_TYPES = ("landlord", "agency", "broker", "property-manager")
 CONSENT_PAGE = "whatsapp"
 NO_CODE = {"code_hash": None, "code_expires": None}
 DECIDE_OPTIONS = {"existing": ("existing", "create"), "invite": ("join", "not_now")}
@@ -135,6 +135,11 @@ def _run_command(session, command: str) -> bool:
 		if active:
 			return False
 		_reset(session, t(session, "cancelled"))
+	elif command == "login" and not active:
+		# Somebody with an account signs in here the same way as with "I have an account" (point 12).
+		session.db_set(NO_CODE, update_modified=False)
+		_move(session, "email", mode="link")
+		_ask(session, t(session, "login_start"))
 	elif not active:
 		_ask(session, t(session, "not_linked"))
 	elif command == "login":
@@ -274,8 +279,7 @@ def _apply_fill(session, fill: dict, batch) -> bool:
 		_move(session, "email")
 	kind = answers.get("org_type")
 	details = ", ".join(filter(None, (answers.get("agency_name"), kind and t(session, f"btn_{kind}"))))
-	terms = session.state == "code" and t(session, "terms", terms=_terms_url(session))
-	_ask(session, _join(details and t(session, "understood", details=details), terms))
+	_ask(session, details and t(session, "understood", details=details))
 	return True
 
 
@@ -380,8 +384,22 @@ def _step_decide(session, batch) -> None:
 		_ask(session)
 
 
+def _step_terms(session, batch) -> None:
+	"""Nobody gets an account without tapping I accept (meeting 17.12.26, point 3)."""
+	choice = _choice(session, batch[-1], ("accept", "decline"))
+	data = get_state(session)
+	if choice == "accept" and data.verified_email:
+		update_state(session, terms_accepted=str(now_datetime()))
+		_finish_signup(session, data.verified_email)
+	elif choice:
+		_reset(session, t(session, "terms_declined"))
+	else:
+		_ask(session)
+
+
 STEPS = {
 	"new": _step_new,
+	"terms": _step_terms,
 	"org_name": _step_org_name,
 	"org_type": _step_org_type,
 	"email": _step_email,
@@ -399,7 +417,9 @@ def _ask(session, note: str | None = None) -> None:
 		rows = [(kind, t(session, f"btn_{kind}")) for kind in ORG_TYPES]
 		reply.send_list(session, _join(note, t(session, "ask_org_type")), rows)
 	elif session.state == "email":
-		_prompt(session, note, t(session, "ask_email", terms=_terms_url(session)))
+		_prompt(session, note, t(session, "ask_email"))
+	elif session.state == "terms":
+		_prompt(session, note, t(session, "ask_terms", terms=_terms_url(session)), ("accept", "decline"))
 	elif session.state == "code":
 		email = _mask(data.email) if data.mode == "reverify" else data.email
 		key = "ask_code" if _live_code(session) else "ask_resend"
@@ -613,6 +633,10 @@ def _reverified(session, carry: list[str] | None) -> None:
 
 def _finish_signup(session, email: str) -> None:
 	data = get_state(session)
+	if not data.terms_accepted:
+		_move(session, "terms")
+		_ask(session)
+		return
 	if data.agency_name and frappe.db.exists("CRM Organization", data.agency_name):
 		_move(session, "org_name")
 		_ask(session, t(session, "org_name_taken", name=data.agency_name))
@@ -630,7 +654,7 @@ def _finish_signup(session, email: str) -> None:
 		organization_type=data.org_type,
 		country=launch_country() or country_from_phone(phone),
 	)
-	# The email step says that continuing accepts both, with links; the answer to it is the code just entered.
+	# The person tapped I accept under links to both (_step_terms).
 	for purpose in ("terms", "privacy"):
 		record_consent(
 			purpose=purpose,

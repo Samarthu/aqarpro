@@ -25,6 +25,7 @@ from aqarpro.assistant import agent, places, reply
 from aqarpro.serializers import media_url
 from aqarpro.utils import errors
 from aqarpro.utils.command import safe_commit
+from aqarpro.utils.publication import live_properties, publication
 from aqarpro.utils.quotas import get_plan_for_org, plan_docs, plan_terms, usage
 
 KIND = "web-assistant"
@@ -146,6 +147,7 @@ STYLE
 
 FACTS
 - Use your tools before answering about properties, enquiries, plan or setup. Never guess numbers, prices, amenities, permits or legal status. If a tool has no answer, say so.
+- A property is live (on AqarPro now) only when read_property gives publication.live true; publication.destinations is each portal's status as AqarPro last saw it, never proof that a portal shows it. Before saying whether a property is published, call read_property.
 - "This property" and "this enquiry" mean the ones in CONTEXT. If none is open and it matters, find it or ask which one.
 - You never see customers' names, phone numbers or emails. Say "the customer". The member sees the name on the card.
 
@@ -189,6 +191,7 @@ def overview(organization: str) -> dict:
 	from aqarpro.api.onboarding import build_checklist
 
 	docs = _properties(organization)
+	live = live_properties(organization)
 	leads = _leads(organization)
 	plan = get_plan_for_org(organization)
 	month_ago = add_days(now_datetime(), -30)
@@ -198,7 +201,7 @@ def overview(organization: str) -> dict:
 		"verification": frappe.db.get_value("CRM Organization", organization, "custom_verification_status"),
 		"properties": {
 			"drafts": sum(d.lifecycle == "draft" for d in docs),
-			"published": sum(d.status == "Published" for d in docs),
+			"live_on_aqarpro": sum(d.name in live for d in docs),
 			"total": sum(d.lifecycle != "archived" for d in docs),
 			"drafts_with_missing_details": sum(bool(_incomplete(d)) for d in docs),
 		},
@@ -226,8 +229,9 @@ def _find_properties(turn: Turn, args: dict) -> dict:
 	words = str(args.get("text") or "").casefold().split()
 	state = args.get("state")
 	found = []
+	live = live_properties(turn.organization)
 	for doc in _properties(turn.organization):
-		if state == "published" and doc.status != "Published":
+		if state == "published" and doc.name not in live:
 			continue
 		if state == "incomplete" and not _incomplete(doc):
 			continue
@@ -251,7 +255,7 @@ def _find_properties(turn: Turn, args: dict) -> dict:
 				"type": doc.property_type,
 				"purpose": doc.purpose,
 				"price_qar": flt(doc.price),
-				"state": "published" if doc.status == "Published" else doc.lifecycle,
+				"state": "live" if doc.name in live else doc.lifecycle,
 				"missing": _incomplete(doc),
 			}
 			for doc in found[:MAX_CARDS]
@@ -262,7 +266,7 @@ def _find_properties(turn: Turn, args: dict) -> dict:
 def _read_property(turn: Turn, args: dict) -> dict:
 	doc = _property(turn, args.get("id"))
 	turn.show(property_card(doc), about=True)
-	return {"property": agent.describe(doc), "published": doc.status == "Published"}
+	return {"property": agent.describe(doc)}
 
 
 def _save_property(turn: Turn, args: dict) -> dict:
@@ -568,7 +572,7 @@ def _quick_plan(turn: Turn, page: dict) -> str:
 		("listings", "listingLimit", "Published properties", "العقارات المنشورة"),
 		("portals", "connectorLimit", "Portals", "البوابات"),
 		("seats", "seats", "Team members", "أعضاء الفريق"),
-		("credits", "aiCredits", "AI credits this month", "رصيد الذكاء الاصطناعي هذا الشهر"),
+		("credits", "aiCredits", "AI credits this week (shared by the company)", "رصيد الذكاء الاصطناعي هذا الأسبوع (مشترك للشركة)"),
 	)
 	lines = [
 		f"- {_say(turn, english, arabic)}: {plan['used'][used]} / {plan['limits'][cap] or _say(turn, 'no fixed limit', 'بلا حد ثابت')}"
@@ -798,7 +802,7 @@ def property_card(doc) -> dict:
 		"beds": cint(doc.bedrooms),
 		"place": {"en": doc.district or doc.city or "", "ar": places.arabic(doc.district or doc.city or "")},
 		"image": next((media_url(row) for row in photos if media_url(row)), None),
-		"state": "published" if doc.status == "Published" else doc.lifecycle or "draft",
+		"state": "published" if publication(doc)["live"] else doc.lifecycle or "draft",
 		"missing": len(_incomplete(doc)),
 	}
 

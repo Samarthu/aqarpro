@@ -14,6 +14,7 @@ from frappe.utils import cint
 from frappe.utils.password import check_password, has_password
 
 from aqarpro.api.auth import LOCALES, has_proof, replace_password, require_user
+from aqarpro.serializers import DEVELOPER_SWITCH_ORG_TYPES, ORG_TYPE_TO_DTO
 from aqarpro.utils import errors, identity, one_time_code, two_factor
 from aqarpro.utils.command import retry_on_deadlock
 from aqarpro.utils.consent import record_consent, stopped_whatsapp
@@ -32,6 +33,9 @@ def get_account() -> dict:
 		as_dict=True,
 	)
 	email = identity.real_email(user)
+	companies = frappe.get_all("Aqar Membership", filters={"user": user, "status": "Active"}, pluck="organization", order_by="creation asc")
+	default = frappe.db.get_value("User", user, "custom_default_crm_organization")
+	organization = default if default in companies else (companies[0] if companies else None)
 	return {
 		"fullName": row.full_name,
 		"locale": row.language if row.language in LOCALES else "en",
@@ -43,10 +47,19 @@ def get_account() -> dict:
 		"twoFactor": two_factor.enabled(user),
 		"providers": [p for p in ("google", "apple") if row.get(f"custom_{p}_sub")],
 		"choices": {purpose: _choice(user, row.custom_verified_mobile, purpose) for purpose in CHOICES},
-		"advertiser": bool(frappe.db.exists("Aqar Membership", {"user": user, "status": "Active"})),
+		"advertiser": bool(organization),
+		# The company the account page's AI assistant works for (meeting 17.12.26, point 11).
+		"organization": organization,
+		"canBecomeDeveloper": _can_become_developer(user, organization),
 		"enquiries": enquiries(user),
 		"saved": list_saved(),
 	}
+
+
+def _can_become_developer(user: str, organization: str | None) -> bool:
+	if not organization or not frappe.db.exists("Aqar Membership", {"user": user, "organization": organization, "status": "Active", "role": "owner"}):
+		return False
+	return ORG_TYPE_TO_DTO.get(frappe.db.get_value("CRM Organization", organization, "custom_org_type")) in DEVELOPER_SWITCH_ORG_TYPES
 
 
 def _choice(user: str, mobile: str | None, purpose: str) -> bool:
@@ -191,7 +204,7 @@ def enquiries(user: str) -> list[dict]:
 		"CRM Lead",
 		or_filters=matches,
 		filters={"custom_organization": ("is", "set")},
-		fields=["name", "creation", "custom_organization", "custom_property", "custom_source_portal"],
+		fields=["name", "creation", "custom_organization", "custom_property", "custom_project", "custom_source_portal"],
 		order_by="creation desc",
 		limit=20,
 		ignore_permissions=True,
@@ -203,7 +216,12 @@ def enquiries(user: str) -> list[dict]:
 			"agency": frappe.db.get_value("CRM Organization", row.custom_organization, "custom_brand_name")
 			or row.custom_organization,
 			"propertyId": row.custom_property,
-			"title": frappe.db.get_value("Aqar Property", row.custom_property, "title_en") if row.custom_property else None,
+			"title": frappe.db.get_value("Aqar Property", row.custom_property, "title_en")
+			if row.custom_property
+			else frappe.db.get_value("Aqar Project", row.custom_project, "name_en")
+			if row.custom_project
+			else None,
+			"projectId": row.custom_project,
 			"source": row.custom_source_portal,
 		}
 		for row in rows

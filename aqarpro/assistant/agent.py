@@ -20,6 +20,7 @@ from aqarpro.assistant import inbound, media, onboarding, places, reply
 from aqarpro.serializers import OVERVIEW
 from aqarpro.utils import errors
 from aqarpro.utils.command import safe_commit
+from aqarpro.utils.publication import publication
 from aqarpro.utils.quotas import check_assistant_allowance, count_assistant_turn
 
 KIND = "whatsapp-assistant"
@@ -258,7 +259,7 @@ ASKING
 
 FINISHING
 - When the member is done ("done", "publish it"), call review_link and say in one line what is still needed. If the context says agency_verified is false, also say once that publishing to portals and ads starts after AqarPro verifies the agency (CR, Computer Card and trade license, uploaded in AqarPro), and call review_link with page verification instead. AqarPro shows the summary card and adds the link under your reply, so never list the facts or write a link yourself.
-- Never say a property is live, published, approved or sent to a portal.
+- Say a property is live only when its publication.live is true, and then only that it is on AqarPro. publication.destinations gives each portal's status as AqarPro last saw it (queued, in-feed, accepted ...): report it as that status, never as "showing on the portal". Never say a property is approved or will go live.
 
 ONLY IN AQARPRO
 - These are done in AqarPro, not here: deleting or reordering photos and choosing the cover photo, deleting a draft, approving or publishing, marking a property rented or sold, changing a property that is no longer a draft, leads, team and billing.
@@ -622,6 +623,7 @@ def describe(doc) -> dict:
 	return {
 		"id": doc.name,
 		"status": doc.lifecycle,
+		"publication": publication(doc),
 		"facts": _saved_facts(doc),
 		"photos": [row.room or "Other" for row in sorted(doc.media, key=lambda row: cint(row.sort_order))],
 		"missing": chat_missing(doc),

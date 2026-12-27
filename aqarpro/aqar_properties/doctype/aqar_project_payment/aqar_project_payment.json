@@ -1,0 +1,44 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "label_en",
+  "label_ar",
+  "percent"
+ ],
+ "fields": [
+  {
+   "fieldname": "label_en",
+   "fieldtype": "Data",
+   "label": "Step (English)",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "label_ar",
+   "fieldtype": "Data",
+   "label": "Step (Arabic)",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "percent",
+   "fieldtype": "Percent",
+   "label": "Percent",
+   "in_list_view": 1,
+   "reqd": 1
+  }
+ ],
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Aqar Properties",
+ "name": "Aqar Project Payment",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

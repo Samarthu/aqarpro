@@ -7,7 +7,8 @@ Usage definitions mirror `usage()` in maxpro/apps/web/src/lib/organization-engin
 - listings: distinct properties with an active publishing job
 - portals: distinct portal-quota destinations among active connector configs and active jobs
 - seats: memberships that are not suspended (invited + active)
-- credits: AI credits consumed in the current period
+- credits: AI credits the whole company used this week. Credits are one shared pool, renewed every Sunday
+  (meeting 17.12.26, points 18 and 22); assistant messages still renew with the monthly period.
 
 All `reserve_*`/`check_*` helpers lock the organization's subscription row first
 (`SELECT ... FOR UPDATE`) so concurrent publish / invite / downgrade commands
@@ -18,21 +19,23 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, getdate, now_datetime, today
+from frappe.utils import add_days, add_months, getdate, now_datetime, today
 
 from aqarpro.connectors.catalog import PORTAL_IDS, TYPE_TO_ID, to_type
 from aqarpro.utils import errors
 
 ACTIVE_JOB_STATUSES = ("queued", "in-feed", "accepted", "retry-wait")
-DEFAULT_PLAN_CODE = "starter"
+DEFAULT_PLAN_CODE = "freelancer-starter"
 # The plan a new company starts its trial on, and the family it can choose from later (AQP-UJ-001 3.2, REG-19).
-FIRST_PLAN = {"Owner": "starter", "Agency": "agency-starter", "Freelancer": "freelancer-starter"}
-CONTRACT_PLANS = frozenset({"enterprise"})  # agreed with AqarPro, never self-service (REG-16)
+# Owners use the freelancer plans (Product and Commercial Blueprint v1; meeting 17.12.26).
+FIRST_PLAN = {"Owner": "freelancer-starter", "Freelancer": "freelancer-starter", "Agency": "agency-starter", "Developer": "developer"}
+CONTRACT_PLANS = frozenset({"enterprise", "developer"})  # agreed with AqarPro, never self-service (REG-16)
+AI_WARNINGS = (75, 90, 100)  # percent of the weekly credits; the owners hear about each once a week
 
 
 def lock_subscription(organization: str) -> frappe._dict:
 	rows = frappe.db.sql(
-		"select name, plan, status, ai_credits_used, current_period_start, current_period_end "
+		"select name, plan, status, ai_credits_used, credit_week_start, ai_alert_level, current_period_start, current_period_end "
 		"from `tabAqar Subscription` where organization=%s for update",
 		organization,
 		as_dict=True,
@@ -65,18 +68,37 @@ def limit(value) -> int | None:
 	return int(value) if value else None
 
 
+def ai_credit_limit(plan_doc) -> int | None:
+	"""Weekly AI credits. Standard plans never include unlimited AI (Blueprint v1, 9), so 0 there means none;
+	on a plan agreed with AqarPro, 0 means as agreed."""
+	value = int(plan_doc.get("weekly_ai_credits") or 0)
+	if not value and plan_code(plan_doc) in CONTRACT_PLANS:
+		return None
+	return value
+
+
+def portal_limit(plan_doc) -> int | None:
+	"""Portals the plan may publish to: 0 when it allows none of them, else the cap (empty = all)."""
+	if not allowed_connector_ids(plan_doc) & set(PORTAL_IDS):
+		return 0
+	return limit(plan_doc.max_connectors)
+
+
 def plan_terms(plan_doc) -> dict:
+	price = int(plan_doc.monthly_price_qar or 0)
+	on_request = not price and plan_code(plan_doc) in CONTRACT_PLANS
 	return {
-		"monthlyQar": int(plan_doc.monthly_price_qar or 0),
+		"monthlyQar": None if on_request else price,
+		"annualQar": int(plan_doc.get("annual_price_qar") or 0) or None,
 		"listingLimit": limit(plan_doc.max_active_listings),
-		"connectorLimit": limit(plan_doc.max_connectors),
-		"aiCredits": limit(plan_doc.monthly_ai_credits),
+		"connectorLimit": portal_limit(plan_doc),
+		"aiCredits": ai_credit_limit(plan_doc),
 		"seats": limit(plan_doc.max_team_seats),
 	}
 
 
 def plan_audience(organization_type: str) -> str:
-	return {"landlord": "Owner", "broker": "Freelancer"}.get(organization_type, "Agency")
+	return {"landlord": "Freelancer", "broker": "Freelancer", "developer": "Developer"}.get(organization_type, "Agency")
 
 
 def plan_dto(plan_doc) -> dict:
@@ -94,7 +116,7 @@ def plan_dto(plan_doc) -> dict:
 
 def plan_docs(**filters) -> list:
 	names = frappe.get_all("Aqar Subscription Plan", filters={"plan_code": ("is", "set"), **filters}, pluck="name", ignore_permissions=True)
-	order = {"Owner": 0, "Agency": 1, "Freelancer": 2}
+	order = {"Freelancer": 0, "Agency": 1, "Developer": 2, "Owner": 3}
 	docs = [frappe.get_cached_doc("Aqar Subscription Plan", n) for n in names]
 	return sorted(docs, key=lambda d: (order.get(d.audience, 9), d.monthly_price_qar or 0))
 
@@ -118,12 +140,13 @@ def usage(organization: str) -> dict:
 	)
 	portals = {TYPE_TO_ID.get(t) for t in configs} | {j.destination for j in jobs}
 	seats = frappe.db.count("Aqar Membership", {"organization": organization, "status": ("!=", "Suspended")})
-	credits = frappe.db.get_value("Aqar Subscription", {"organization": organization}, "ai_credits_used") or 0
+	sub = frappe.db.get_value("Aqar Subscription", {"organization": organization}, ["ai_credits_used", "credit_week_start"], as_dict=True)
+	credits = int(sub.ai_credits_used or 0) if sub and _same_week(sub.credit_week_start) else 0
 	return {
 		"listings": len({j.property for j in jobs}),
 		"portals": len({p for p in portals if p in PORTAL_IDS}),
 		"seats": seats,
-		"credits": int(credits),
+		"credits": credits,
 		"campaigns": frappe.db.count("Aqar Campaign", {"organization": organization}),
 	}
 
@@ -132,7 +155,8 @@ def plan_blockers(organization: str, plan_doc) -> list[str]:
 	u = usage(organization)
 	terms = plan_terms(plan_doc)
 	out = []
-	for key, term in (("listings", "listingLimit"), ("portals", "connectorLimit"), ("seats", "seats"), ("credits", "aiCredits")):
+	# AI credits used this week never block a change: the new plan's pool applies from the next renewal.
+	for key, term in (("listings", "listingLimit"), ("portals", "connectorLimit"), ("seats", "seats")):
 		if terms[term] is not None and u[key] > terms[term]:
 			out.append(f"{key}: {u[key]} / {terms[term]}")
 	return out
@@ -202,15 +226,107 @@ def reserve_seat(organization: str) -> None:
 		errors.capacity(_("No team seat is free ({0} of {1} in use). Choose a bigger plan or suspend a member.").format(seats, cap))
 
 
+def week_start(day=None):
+	"""The Sunday the current AI credit week began on (Qatar's working week starts on Sunday)."""
+	day = getdate(day or today())
+	return add_days(day, -((day.weekday() + 1) % 7))
+
+
+def next_renewal(day=None):
+	return add_days(week_start(day), 7)
+
+
+def _same_week(start) -> bool:
+	return bool(start) and getdate(start) == week_start()
+
+
+def roll_credit_week(sub) -> None:
+	"""A new week starts with the full credit pool again."""
+	if _same_week(sub.get("credit_week_start")):
+		return
+	values = {"credit_week_start": week_start(), "ai_credits_used": 0, "ai_alert_level": 0}
+	frappe.db.set_value("Aqar Subscription", sub.name, values, update_modified=False)
+	sub.update(values)
+
+
 def reserve_ai_credits(organization: str, credits: int = 1) -> None:
 	sub = lock_subscription(organization)
 	roll_period_if_needed(sub)
+	roll_credit_week(sub)
 	plan = get_plan_for_org(organization)
-	cap = limit(plan.monthly_ai_credits)
-	used = int(frappe.db.get_value("Aqar Subscription", sub.name, "ai_credits_used") or 0)
+	cap = ai_credit_limit(plan)
+	used = int(sub.ai_credits_used or 0)
+	if cap == 0:
+		errors.capacity(_("AI credits are not included in your plan. Choose a bigger plan to use them."))
 	if cap is not None and used + credits > cap:
-		errors.capacity(_("Monthly AI credit limit reached ({0}/{1}).").format(used, cap))
+		errors.capacity(
+			_("Your company used all {0} AI credits for this week. They renew on Sunday {1}.").format(cap, frappe.format(next_renewal(), "Date"))
+		)
 	frappe.db.set_value("Aqar Subscription", sub.name, "ai_credits_used", used + credits, update_modified=False)
+	if cap:
+		warn_ai_usage(organization, sub, used + credits, cap)
+
+
+def ai_warning_level(used: int, cap: int | None) -> int:
+	"""The highest of 75, 90 and 100 percent reached, or 0."""
+	if not cap:
+		return 0
+	return max((level for level in AI_WARNINGS if used * 100 >= cap * level), default=0)
+
+
+def warn_ai_usage(organization: str, sub, used: int, cap: int) -> None:
+	"""Email the owners once when the company reaches 75, 90 and 100 percent of its weekly credits."""
+	level = ai_warning_level(used, cap)
+	if level <= int(sub.get("ai_alert_level") or 0):
+		return
+	frappe.db.set_value("Aqar Subscription", sub.name, "ai_alert_level", level, update_modified=False)
+	sub["ai_alert_level"] = level
+	owners = frappe.get_all(
+		"Aqar Membership",
+		filters={"organization": organization, "role": "owner", "status": "Active"},
+		pluck="email",
+		ignore_permissions=True,
+	)
+	if not owners:
+		return
+	org_name = frappe.db.get_value("CRM Organization", organization, "organization_name") or organization
+	renewal = frappe.format(next_renewal(), "Date")
+	message = (
+		_("{0} has used all {1} AI credits for this week. They renew on Sunday {2}. A bigger plan gives more credits.").format(org_name, cap, renewal)
+		if level == 100
+		else _("{0} has used {1} of its {2} AI credits this week ({3}%). They renew on Sunday {4}.").format(org_name, used, cap, level, renewal)
+	)
+	try:
+		frappe.sendmail(recipients=owners, subject=_("AqarPro AI credits: {0}% used").format(level), message=message, delayed=True)
+	except Exception:
+		errors.log_failure("AqarPro AI usage warning failed")
+
+
+def ai_usage(organization: str, with_members: bool = False) -> dict:
+	"""The company's shared weekly pool, and with_members the credits each person used this week."""
+	plan = get_plan_for_org(organization)
+	cap, used = ai_credit_limit(plan), usage(organization)["credits"]
+	out = {
+		"used": used,
+		"limit": cap,
+		"left": None if cap is None else max(cap - used, 0),
+		"warning": ai_warning_level(used, cap),
+		"weekStart": str(week_start()),
+		"renewsOn": str(next_renewal()),
+	}
+	if with_members:
+		rows = frappe.db.sql(
+			"""select user, sum(credits) as credits from `tabAqar AI Request Log`
+			where organization=%s and status in ('reserved', 'succeeded') and creation >= %s and credits > 0
+			group by user order by credits desc""",
+			(organization, week_start()),
+			as_dict=True,
+		)
+		names = dict(frappe.get_all("Aqar Membership", filters={"organization": organization}, fields=["user", "full_name"], as_list=True))
+		out["members"] = [
+			{"name": names.get(r.user) or frappe.utils.get_fullname(r.user) or "", "credits": int(r.credits)} for r in rows if r.user
+		]
+	return out
 
 
 def check_assistant_allowance(organization: str) -> None:
@@ -236,6 +352,8 @@ def count_assistant_turn(organization: str) -> None:
 
 def refund_ai_credits(organization: str, credits: int = 1) -> None:
 	sub = lock_subscription(organization)
+	if not _same_week(sub.credit_week_start):
+		return  # reserved last week; this week's pool starts full anyway
 	used = int(sub.ai_credits_used or 0)
 	frappe.db.set_value("Aqar Subscription", sub.name, "ai_credits_used", max(used - credits, 0), update_modified=False)
 
@@ -249,7 +367,6 @@ def roll_period_if_needed(sub) -> None:
 			{
 				"current_period_start": start,
 				"current_period_end": add_months(start, 1),
-				"ai_credits_used": 0,
 				"assistant_messages_used": 0,
 			},
 			update_modified=False,
@@ -257,13 +374,19 @@ def roll_period_if_needed(sub) -> None:
 
 
 def roll_all_periods() -> None:
-	"""Daily scheduler: reset AI credits at period boundaries."""
+	"""Daily scheduler: renew assistant messages at period ends and AI credits every Sunday."""
 	for sub in frappe.get_all(
 		"Aqar Subscription",
 		filters={"current_period_end": ("<", today())},
 		fields=["name", "current_period_end", "ai_credits_used"],
 	):
 		roll_period_if_needed(sub)
+	for sub in frappe.get_all(
+		"Aqar Subscription",
+		or_filters=[["credit_week_start", "is", "not set"], ["credit_week_start", "<", week_start()]],
+		fields=["name", "credit_week_start"],
+	):
+		roll_credit_week(sub)
 
 
 # ------------------------------------------------- legacy doc_event hooks

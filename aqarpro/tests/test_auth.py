@@ -7,10 +7,11 @@ from urllib.parse import parse_qs, urlparse
 import frappe
 import pyotp
 from frappe.tests import IntegrationTestCase
-from frappe.utils.password import check_password
+from frappe.utils.password import check_password, set_encrypted_password
 
 from aqarpro.api import account, auth, social
 from aqarpro.api.onboarding import build_checklist
+from aqarpro.api.project import create as create_project
 from aqarpro.tests.factory import make_org, make_user, unique
 from aqarpro.utils import identity, one_time_code, two_factor
 from aqarpro.utils.errors import AqarConflictError, AqarForbiddenError, AqarUnavailableError, AqarValidationError
@@ -145,10 +146,20 @@ class TestJoining(AuthCase):
 		second = self.join(self.phone(), account_type="landlord", full_name="Same Name")
 		self.assertNotEqual(first["organizationId"], second["organizationId"])
 
-	def test_brokers_cannot_join_at_launch(self):
+	def test_developers_and_freelancers_can_join(self):
+		# Meeting 17.12.26, point 4; point 5 was reversed on 27.12.26 (openspec 0035).
+		step = self.enter(f"{unique('d')}@example.com")
+		out = auth.complete(step["ticket"], "A Developer", consents=TERMS, account_type="developer", organization_name=unique("D"))
+		org = frappe.get_doc("CRM Organization", out["organizationId"])
+		self.assertEqual((org.custom_org_type, org.custom_verification_status), ("Developer", "verification-pending"))
+		plan = frappe.db.get_value("Aqar Subscription", {"organization": org.name}, "plan")
+		self.assertEqual(frappe.db.get_value("Aqar Subscription Plan", plan, "plan_code"), "developer")
+		project = create_project(organization=org.name, facts={"nameEn": "First Tower"})
+		self.assertIn("verification", project["missing"], "nothing is public before AqarPro checks the company")
+		frappe.set_user("Guest")
 		step = self.enter(f"{unique('b')}@example.com")
-		with self.assertRaises(AqarValidationError):
-			auth.complete(step["ticket"], "A Broker", consents=TERMS, account_type="broker", organization_name=unique("B"))
+		out = auth.complete(step["ticket"], "A Freelancer", consents=TERMS, account_type="broker", organization_name=unique("B"))
+		self.assertEqual(frappe.db.get_value("CRM Organization", out["organizationId"], "custom_org_type"), "Independent Broker")
 
 	def test_seeker_becomes_an_advertiser_on_the_same_account(self):
 		self.join(self.phone())
@@ -402,10 +413,35 @@ class TestSocial(AuthCase):
 			social.callback(state="st", code="c")
 		self.assertEqual(parse_qs(urlparse(frappe.local.response.location).query)["error"], ["expired"])
 
+	def _google_settings(self, enable=1, client_id="a", client_secret="b"):
+		frappe.db.set_single_value("Google Settings", {"enable": enable, "client_id": client_id})
+		set_encrypted_password("Google Settings", "Google Settings", client_secret, "client_secret")
+
+	def test_the_choice_made_before_leaving_comes_back(self):
+		self._google_settings()
+		for given, expected in (("landlord", ["landlord"]), ("advertise", ["advertise"]), ("admin", None)):
+			frappe.local.response = frappe._dict()
+			self.addCleanup(setattr, frappe.local, "response", frappe._dict())
+			cookies = MagicMock()
+			with patch.object(frappe.local, "cookie_manager", cookies, create=True):
+				social.begin("google", next="/en/properties", joining_as=given)
+			state = parse_qs(urlparse(frappe.local.response.location).query)["state"][0]
+			browser = cookies.set_cookie.call_args.args[1]
+			request = MagicMock(method="GET", cookies={"aqar_oauth": browser})
+			with patch.object(frappe.local, "request", request, create=True):
+				social.callback(state=state, error="access_denied")
+			query = parse_qs(urlparse(frappe.local.response.location).query)
+			self.assertEqual((query["error"], query["next"], query.get("as")), (["cancelled"], ["/en/properties"], expected))
+
 	def test_buttons_wait_for_keys(self):
-		self.assertEqual(social.configured_providers(), [])
-		with patch.dict(frappe.local.conf, {"aqarpro_google": {"client_id": "a", "client_secret": "b"}}):
+		with patch.dict(frappe.local.conf, {"aqarpro_apple": None}):
+			self._google_settings(enable=0)
+			self.assertEqual(social.configured_providers(), [])
+			self._google_settings(client_id="")
+			self.assertEqual(social.configured_providers(), [])
+			self._google_settings()
 			self.assertEqual(social.configured_providers(), ["google"])
+			self.assertEqual(social._keys("google"), {"client_id": "a", "client_secret": "b"})
 
 	def test_a_deadlock_is_tried_again_instead_of_failing_the_person(self):
 		from aqarpro.utils import command
